@@ -208,7 +208,6 @@ icalmv2_uncounted %>%
   
   
 #### Option B
-
 ```{r Index mutation in Calmodulinopathy Regsitry Option B w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
 plot_lollipots <- function(selected_gene) {
   # Data

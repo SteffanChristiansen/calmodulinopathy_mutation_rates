@@ -1,0 +1,297 @@
+```{r, echo = FALSE}
+title <- "visualisation mutations"
+```
+
+---
+title: `r title`
+author: "Steffan Noe Niikanoff Christiansen"
+output: html_document
+---
+
+
+### Global options and paths
+```{r Global options and paths, echo = FALSE, message=FALSE}
+# libraries
+packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr", "GenomicRanges", "trackViewer")
+
+# themes and colors
+invisible(lapply(packages, require, character.only = TRUE)) 
+theme_set(
+  theme_bw() + 
+    theme(plot.title = element_text(hjust = 0.5),
+          # axis.text.x = element_text(angle = 45,
+          #                            margin = margin(4, 0, 0, 0),
+          #                            hjust = 1),
+          strip.text = element_text(size = 8),
+          strip.background = element_rect(fill="white"),
+          panel.spacing = unit(0.1, "lines")))
+# update_geom_defaults("vline", aes(linewidth = 0.75))
+
+selected_colors <- list(
+  gene_name = c(
+    CALM1 = "#1B9E77",
+    CALM2 = "#D95F02",
+    CALM3 = "#7570B3"),
+  cpg_status = c(
+    yes = "darkred", 
+    no = "black")
+  )
+
+selected_theme <- theme(
+  axis.text.y = element_text(size = 14),
+  axis.text.x = element_text(size = 14),
+  axis.title.x = element_text(size = 16),
+  axis.title.y = element_text(size = 16), 
+  legend.text = element_text(size = 12),
+  legend.title = element_text(size = 14),
+  strip.text = element_text(size = 12))
+
+# paths
+root_path <- here()
+projects_path <- str_remove(root_path, "/[A-z]+$")
+title <- str_replace_all(title, " ", "_")
+fig_path <- here("results", "images", title, "/")
+tab_path <- here("results", "tables", title, "/")
+
+# global options
+opts_knit$set(root.dir = root_path)
+opts_chunk$set(
+  message = FALSE,
+  dpi = 300,
+  dev = "jpeg",
+  fig.width = 6,
+               fig.height = 6,
+               fig.align="center", 
+               fig.path = fig_path,
+               echo = FALSE,
+               warning = FALSE)
+
+options(scipen = 100, digits = 3, bitmapType = "cairo") # fixes grid.Call warning 
+time <- lubridate::date()
+```
+
+Rendering of the report was started `r time` <br> Following packages
+were loaded: `r packages` <br><br>
+
+
+### Index mutation in Calmodulinopathy Regsitry
+```{r}
+cam_genes <- c("CALM1", "CALM2", "CALM3")
+icalmv2_updated <- readxl::read_xlsx(here(projects_path, "ukbb", "data", "calm_registry_2", "calm_reg_v2_pub.xlsx"),
+                                     sheet = 2,
+                                     n_max = 62) %>% 
+  s_names 
+
+icalmv2_updated <- icalmv2_updated %>% 
+  mutate(affected_aa = str_extract(amino_acid_change, "[A-Z][0-9]+"), 
+         substituted_aa = str_extract(amino_acid_change, "[A-Z][0-9]+[A-Z]") %>% 
+           str_remove("[A-Z][0-9]+"),
+         ref = str_extract(nucleotide_change, "[A-Z]>[A-Z]") %>% 
+                             str_remove(., ">[A-Z]"),
+         alt = str_extract(nucleotide_change, "[A-Z]>[A-Z]") %>% 
+                             str_remove(., "[A-Z]>"))
+
+icalmv2_uncounted <- icalmv2_updated %>% 
+  mutate(pos = str_extract(amino_acid_change, "[0-9]+"),
+         mutation = str_extract(amino_acid_change, "[A-Z][0-9]+[A-Z]")) %>% 
+  select(gene, pos, nucleotide_change, amino_acid_change, mutation, n._of_families) %>% 
+  uncount(n._of_families)
+```
+Notice: <br> 
+  
+  * `r nrow(icalmv2_updated)` unique variants
+  * `r sum(icalmv2_updated$n._of_subjects)` carriers
+  * `r nrow(icalmv2_uncounted)`index patients
+<br><br>
+
+Data is based on 140 carriers. Each familiy with a mutation count as one. Therefore, N54I will count of two assumed de novo events. 
+
+#### Counts  
+The total count of index patients per gene is shown below:
+```{r}
+df2 %>% 
+  s_table()
+```
+
+The corresponding percentages for top five is shown below:
+```{r}
+df4 %>% 
+  mutate(fraction_among_all = n_mut_among_index/nrow(icalmv2_uncounted)*100) %>% 
+  dplyr::slice(1:5) %>% 
+  s_table()
+```
+<br><br>
+
+The fraction per gene for the five most frequent missense mutations is shown below:
+```{r}
+left_join(df3, df2) %>% 
+  mutate(fraction_per_gene = n_index_per_gene/total_index) %>% 
+  dplyr::slice(1:5) %>% 
+  s_table()
+```
+Notice: <br> 
+  
+  * Multiple different missense mutations may be observed for the same position (see E141) 
+  * The same missense mutations may caused by different DNA variants (see F142 and D130G below) 
+<br><br>
+
+```{r}
+icalmv2_uncounted %>% 
+  filter(pos == 141) %>% 
+  distinct() %>% 
+  s_table()
+```
+<br>
+
+Occurences per mutation (n genes where mutation was observed)
+```{r}
+icalmv2_uncounted %>% 
+  distinct(gene, mutation) %>% 
+  count(mutation, sort = TRUE) %>% 
+  scroll_table
+```
+Ten mutations were observed in more than one gene.
+<br><br>
+
+#### Option A
+
+The distribution of events is shown below:
+```{r Index mutation in Calmodulinopathy Regsitry Option A, fig.width = 10, fig.height = 6, out.width = "100%"}
+df2 <- icalmv2_uncounted %>% 
+  count(gene, name = "total_index")
+
+df3 <- icalmv2_uncounted %>%
+  count(gene, mutation, name = "n_index_per_gene", sort = TRUE)
+
+df4 <- icalmv2_uncounted %>% 
+  count(mutation, name = "n_mut_among_index", sort = TRUE)
+
+order <- df4$mutation
+
+selected_theme <- theme(
+  legend.text = element_text(face = "italic"),
+  axis.text.y = element_text(size = 14),
+  axis.title.y = element_text(size = 16),
+  axis.text.x = element_text(
+    angle = 45,
+    size = 11,
+    margin = margin(4, 0, 0, 0),
+    hjust = 1)
+  )
+
+icalmv2_uncounted %>%
+  mutate(gene_name = factor(gene, levels = cam_genes), 
+         mutation = factor(mutation, levels = order)) %>% 
+  ggplot(aes(x = mutation, fill = gene_name)) +
+  geom_bar(stat = "count") +
+  selected_theme + 
+  scale_fill_manual(values = selected_colors$gene_name) +
+  scale_y_continuous(minor_breaks =  seq(5, 20, 5)) +
+  labs(x = "",
+       y = "Count among index patients",
+       fill = "Gene") 
+
+icalmv2_uncounted %>%
+  mutate(gene_name = factor(gene, levels = cam_genes),
+         pos = as.numeric(pos),
+         mutation = factor(mutation, levels = order)) %>% 
+  ggplot(aes(x = fct_reorder(mutation, pos), fill = gene_name)) +
+  geom_bar(stat = "count") +
+  selected_theme +
+  scale_fill_manual(values = selected_colors$gene_name) +
+  scale_y_continuous(minor_breaks =  seq(5, 20, 5)) +
+  labs(x = "",
+       y = "Count among index patients",
+       fill = "Gene") 
+```
+<br><br>
+  
+  
+#### Option B
+```{r Index mutation in Calmodulinopathy Regsitry Option B w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
+plot_lollipots <- function(selected_gene) {
+  # Data
+  gene_counts <- icalmv2_uncounted %>% 
+    filter(gene == selected_gene) %>% 
+    count(pos, nucleotide_change, amino_acid_change, mutation) %>% 
+    mutate(pos = pos %>% as.numeric(pos)) %>% 
+    arrange(pos)
+  
+  # Mutations
+  mis_mut <- gene_counts$pos
+  label_names <- paste0(gene_counts$mutation, "(", gene_counts$nucleotide_change, ")")
+  
+  sample.gr <- GRanges("chr", IRanges(mis_mut, width=1, names=label_names))
+  sample.gr$score <- gene_counts$n
+  sample.gr$color <- selected_colors$gene_name[selected_gene]
+  
+  # EF hands
+  features <- GRanges("chr", IRanges(c(21, 57, 94, 130), 
+                                     width=c(12, 12, 12, 12),
+                                     names=paste0("EF", 1:4)))
+  # features$fill <- c("black")
+  # features$fill <- c("#EDF8B1", "#7FCDBB", "#1D91C0", "#225EA8")
+  features$fill <- c("#F0F0F0", "#BDBDBD", "#969696", "#252525")
+  # "#FFFFFF" "" "#D9D9D9" "" "" "#737373" "#525252" " "#000000"
+  
+  
+  lolliplot(sample.gr, features, 
+            ranges = GRanges("chr", IRanges(c(0), width = 175)), # range of viz
+            cex = 0.7, 
+            ylab = "Count",
+            # lollipop_style_switch_limit=2,
+            xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
+            # type = "pin"
+            )
+}
+plot_lollipots("CALM1")
+plot_lollipots("CALM2")
+plot_lollipots("CALM3")
+```
+Positions of EF hands according to Fig 6. in Halling paper: <br> 
+  
+  * EF1: 20-31
+  * EF2: 56-67
+  * EF3: 93-104
+  * EF4: 129-140
+
+<br><br>
+
+Each EF hand starts with D and ends with E. 12 amino acids each. Notice that Halling excludes start M. N98S is called N97S. Hence, 1 should be added to each value.
+
+<br><br>
+
+
+
+  
+  
+
+
+#### Unresolved questions
+List: <br> 
+
+  * A 
+  * B 
+  * C
+
+ <br><br> 
+
+
+<br><br>
+
+------------------------------------------------------------------------
+```{r computetime, echo=FALSE}
+time <- lubridate::date()
+```
+Report was finished `r time` <br>
+
+
+```{r}
+sessionInfo()
+```
+
+
+```{r rendering while keeping objects in global environment, echo = FALSE, eval=FALSE}
+rmarkdown::render("scripts/visualistion_mutations.Rmd", clean = TRUE, output_dir = "reports/")
+```
+<br>
