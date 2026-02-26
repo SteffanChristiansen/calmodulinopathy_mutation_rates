@@ -1,3 +1,0 @@
-git rm -r --cached .Rproj.user
-git commit -m "Stop tracking .Rproj.user"
-git push
