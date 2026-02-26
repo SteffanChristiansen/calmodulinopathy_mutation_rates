@@ -12,7 +12,7 @@ output: html_document
 ### Global options and paths
 ```{r Global options and paths, echo = FALSE, message=FALSE}
 # libraries
-packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr")
+packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr", "GenomicRanges", "trackViewer")
 
 # themes and colors
 invisible(lapply(packages, require, character.only = TRUE)) 
@@ -210,8 +210,6 @@ icalmv2_uncounted %>%
 #### Option B
 
 ```{r Index mutation in Calmodulinopathy Regsitry Option B w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
-
-
 plot_lollipots <- function(selected_gene) {
   # Data
   gene_counts <- icalmv2_uncounted %>% 

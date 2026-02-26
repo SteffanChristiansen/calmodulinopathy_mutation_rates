@@ -12,16 +12,16 @@
     "properties": {
         "source_window_id": "",
         "Source": "Source",
-        "cursorPosition": "283,72",
-        "scrollLine": "282",
+        "cursorPosition": "265,2",
+        "scrollLine": "255",
         "docOutlineVisible": "1"
     },
     "folds": "",
-    "lastKnownWriteTime": 1772109966,
+    "lastKnownWriteTime": 1772110103,
     "encoding": "UTF-8",
     "collab_server": "",
     "source_window": "",
-    "last_content_update": 1772109966819,
+    "last_content_update": 1772110104049,
     "read_only": false,
     "read_only_alternatives": []
 }
