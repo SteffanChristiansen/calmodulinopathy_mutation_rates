@@ -83,13 +83,15 @@ icalmv2_updated <- readxl::read_xlsx(here(projects_path, "ukbb", "data", "calm_r
   s_names 
 
 icalmv2_updated <- icalmv2_updated %>% 
-  mutate(affected_aa = str_extract(amino_acid_change, "[A-Z][0-9]+"), 
+  mutate(affected_aa = str_extract(amino_acid_change, "[A-Z][0-9]+") %>% 
+           str_remove(., "[0-9]+"), 
          substituted_aa = str_extract(amino_acid_change, "[A-Z][0-9]+[A-Z]") %>% 
            str_remove("[A-Z][0-9]+"),
          ref = str_extract(nucleotide_change, "[A-Z]>[A-Z]") %>% 
                              str_remove(., ">[A-Z]"),
          alt = str_extract(nucleotide_change, "[A-Z]>[A-Z]") %>% 
-                             str_remove(., "[A-Z]>"))
+                             str_remove(., "[A-Z]>"),
+         pos = str_extract(amino_acid_change, "[0-9]+") %>% as.numeric)
 
 icalmv2_uncounted <- icalmv2_updated %>% 
   mutate(pos = str_extract(amino_acid_change, "[0-9]+"),
@@ -105,53 +107,6 @@ Notice: <br>
 <br><br>
 
 Data is based on 140 carriers. Each familiy with a mutation count as one. Therefore, N54I will count of two assumed de novo events. 
-
-#### Counts  
-The total count of index patients per gene is shown below:
-```{r}
-df2 %>% 
-  s_table()
-```
-
-The corresponding percentages for top five is shown below:
-```{r}
-df4 %>% 
-  mutate(fraction_among_all = n_mut_among_index/nrow(icalmv2_uncounted)*100) %>% 
-  dplyr::slice(1:5) %>% 
-  s_table()
-```
-<br><br>
-
-The fraction per gene for the five most frequent missense mutations is shown below:
-```{r}
-left_join(df3, df2) %>% 
-  mutate(fraction_per_gene = n_index_per_gene/total_index) %>% 
-  dplyr::slice(1:5) %>% 
-  s_table()
-```
-Notice: <br> 
-  
-  * Multiple different missense mutations may be observed for the same position (see E141) 
-  * The same missense mutations may caused by different DNA variants (see F142 and D130G below) 
-<br><br>
-
-```{r}
-icalmv2_uncounted %>% 
-  filter(pos == 141) %>% 
-  distinct() %>% 
-  s_table()
-```
-<br>
-
-Occurences per mutation (n genes where mutation was observed)
-```{r}
-icalmv2_uncounted %>% 
-  distinct(gene, mutation) %>% 
-  count(mutation, sort = TRUE) %>% 
-  scroll_table
-```
-Ten mutations were observed in more than one gene.
-<br><br>
 
 #### Option A
 
@@ -242,6 +197,7 @@ plot_lollipots <- function(selected_gene) {
             ylab = "Count",
             # lollipop_style_switch_limit=2,
             xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
+            yaxis = seq(1, 11, by = 2)
             # type = "pin"
             )
 }
@@ -262,6 +218,53 @@ Each EF hand starts with D and ends with E. 12 amino acids each. Notice that Hal
 
 <br><br>
 
+
+#### Counts  
+The total count of index patients per gene is shown below:
+```{r}
+df2 %>% 
+  s_table()
+```
+
+The corresponding percentages for top five is shown below:
+```{r}
+df4 %>% 
+  mutate(fraction_among_all = n_mut_among_index/nrow(icalmv2_uncounted)*100) %>% 
+  dplyr::slice(1:5) %>% 
+  s_table()
+```
+<br><br>
+
+The fraction per gene for the five most frequent missense mutations is shown below:
+```{r}
+left_join(df3, df2) %>% 
+  mutate(fraction_per_gene = n_index_per_gene/total_index) %>% 
+  dplyr::slice(1:5) %>% 
+  s_table()
+```
+Notice: <br> 
+  
+  * Multiple different missense mutations may be observed for the same position (see E141) 
+  * The same missense mutations may caused by different DNA variants (see F142 and D130G below) 
+<br><br>
+
+```{r}
+icalmv2_uncounted %>% 
+  filter(pos == 141) %>% 
+  distinct() %>% 
+  s_table()
+```
+<br>
+
+Occurences per mutation (n genes where mutation was observed)
+```{r}
+icalmv2_uncounted %>% 
+  distinct(gene, mutation) %>% 
+  count(mutation, sort = TRUE) %>% 
+  scroll_table
+```
+Ten mutations were observed in more than one gene.
+<br><br>
 
 
   

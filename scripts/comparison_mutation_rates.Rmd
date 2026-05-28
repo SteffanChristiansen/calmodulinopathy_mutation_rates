@@ -1,0 +1,1087 @@
+---
+title: "Comparison of mutation rates"
+author: "Steffan Noe Niikanoff Christiansen"
+date: "2026-05-22"
+output: html_document
+---
+
+
+### Global options and paths
+```{r Global options and paths, echo = FALSE, message=FALSE}
+title <- "comparison_mutation_rates"
+
+# libraries
+# packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr")
+
+packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", 
+              "knitr", "Biostrings", "GenomicRanges"
+              # , 
+              # "ggrepel", "trackViewer"
+              )
+
+invisible(lapply(packages, require, character.only = TRUE)) 
+theme_set(theme_bw() + 
+            theme(plot.title = element_text(hjust = 0.5),
+                  axis.text.x = element_text(angle = 45,
+                                             margin = margin(4, 0, 0, 0),
+                                             hjust = 1),
+                  strip.text = element_text(size = 8),
+                  strip.background = element_rect(fill="white"),
+                  panel.spacing = unit(0.1, "lines")))
+# update_geom_defaults("vline", aes(linewidth = 0.75))
+
+# paths
+root_path <- here()
+projects_path <- str_remove(root_path, "/[A-z]+$")
+title <- str_replace_all(title, " ", "_")
+processed_path <- here("results", "processed", title)
+fig_path <- here("results", "images", title, "/")
+tab_path <- here("results", "tables", title, "/")
+gtex_v9 <- here(projects_path, "gtex", "data", "gtex.v9")
+public_wes_wgs_dir <- here(projects_path, "public_wes_wgs", "data")
+data_path <- here(public_wes_wgs_dir, "bethune_nat_com_2022")
+uniprot_dir <-  here(public_wes_wgs_dir, "uniprot") 
+fasta_dir <- here(public_wes_wgs_dir, "calm_sequences", "exons")
+variants_path <- here(public_wes_wgs_dir, "calm_variants", "icalmr_v2")
+# atlas_path <- "C:/Users/QJ17ZB/OneDrive - Aalborg Universitet/Calmodulin Atlas/01-atlas"
+besenbacher_unpub_path <- here(public_wes_wgs_dir, "besenbacher_unpublished", "CCB_rate_predictions")
+
+
+# global options
+opts_knit$set(root.dir = root_path)
+opts_chunk$set(message = FALSE,
+               dpi = 300,
+               dev = "jpeg",
+               fig.width = 6,
+               fig.height = 6,
+               fig.align="center", 
+               fig.path = fig_path,
+               echo = FALSE,
+               warning = FALSE)
+
+options(scipen = 100, digits = 3, bitmapType = "cairo") # fixes grid.Call warning 
+time <- lubridate::date()
+
+# theme and colors
+selected_colors <- list(
+  gene_name = c(
+    CALM1 = "#1B9E77",
+    CALM2 = "#D95F02",
+    CALM3 = "#7570B3"),
+  cpg_status = c(
+    yes = "darkred", 
+    no = "black")
+  )
+
+selected_theme <- theme(
+  axis.text.y = element_text(size = 14),
+  axis.text.x = element_text(size = 14),
+  axis.title.x = element_text(size = 16),
+  axis.title.y = element_text(size = 16), 
+  legend.text = element_text(size = 12),
+  legend.title = element_text(size = 14),
+  strip.text = element_text(size = 12))
+
+```
+
+Rendering of the report was started `r time` <br> Following packages
+were loaded: `r packages` <br><br>
+
+
+
+
+### CALM1-3 sequences
+#### Comparison of coding sequences
+```{r}
+read_fasta_to_df <- function(fasta_dir, fn){
+  DNA_string <- readDNAStringSet(here(fasta_dir, fn))
+  temp_df <- paste(DNA_string) %>% 
+   str_split(., "", n = Inf) %>% 
+    unlist %>% 
+    tibble() %>% 
+    rowid_to_column(var = "position") %>%
+    mutate(fn = fn)
+  temp_df <- dplyr::rename(temp_df, nt = . )
+  return(temp_df)
+}
+
+CALM_nt_df <- bind_rows(
+  read_fasta_to_df(fasta_dir, "CALM1_ENST00000356978.9_exons_cds.fasta"),
+  read_fasta_to_df(fasta_dir, "CALM2_ENST00000272298.12_exons_cds.fasta"),
+  read_fasta_to_df(fasta_dir, "CALM3_ENST00000291295.14_exons_cds.fasta")) %>% 
+  mutate(gene_name = str_remove(fn, "_.+"))
+
+df1 <- CALM_nt_df %>% 
+  select(-fn) %>% 
+  pivot_wider(names_from = gene_name, values_from = nt)
+
+n_identical <- df1 %>% 
+  filter(CALM1 == CALM2 & CALM1 == CALM3) %>% 
+  nrow()
+```
+The coding sequence of CALM1-3 is identical among `r n_identical` out of `r nrow(df1)` nucleotides (`r n_identical/nrow(df1)*100` %). The pairwise identity among CDS is shown below:
+
+```{r}
+df2 <- data.frame(
+  "CALM1 vs CALM2" = df1 %>% 
+    filter(CALM1 == CALM2) %>% 
+    nrow(),
+  "CALM1 vs CALM3" = df1 %>% 
+    filter(CALM1 == CALM3) %>% 
+    nrow(),
+  "CALM2 vs CALM3" = df1 %>% 
+    filter(CALM2 == CALM3) %>% 
+    nrow()) %>% 
+  pivot_longer(cols = everything(), 
+               names_to = "Comparison", 
+               values_to = "identical_nt") %>% 
+  mutate("perc_identity" = identical_nt/nrow(df1)*100,
+         Comparison = str_replace_all(Comparison, "\\.", " ")) 
+
+t1 <- df2
+colnames(t1)[2:3] <- c("Identical nucleotides", "Percentage identity")
+
+t1 %>% 
+  s_table()
+```
+<br>
+
+#### Comparison of codons
+```{r Comparison of codons, fig.width = 10, fig.height = 6, out.width = "80%"}
+n_codons <- 150
+df1 <- df1 %>% 
+  mutate(codon_number = sort(rep(1:n_codons, 3)))
+
+identical_codons <- df1 %>%
+  group_by(codon_number) %>%
+  reframe(
+    CALM1_vs_CALM2 = all(CALM1 == CALM2),
+    CALM1_vs_CALM3 = all(CALM1 == CALM3),
+    CALM2_vs_CALM3 = all(CALM2 == CALM3)
+  )
+
+different_codons <- identical_codons %>% 
+  filter(!CALM1_vs_CALM2 | !CALM1_vs_CALM3 | !CALM2_vs_CALM3)
+
+n_different_codons <- nrow(identical_codons)-nrow(different_codons)
+```
+The codons of CALM1-3 are identical among `r n_different_codons` out of `r nrow(identical_codons)` codons (`r n_different_codons/nrow(identical_codons)*100` %). The pairwise comparison is shown below:
+
+```{r, fig.width = 10, fig.height = 6, out.width = "80%"}
+df3 <- data.frame(
+  "CALM1 vs CALM2" = identical_codons %>% 
+    filter(CALM1_vs_CALM2 == TRUE) %>% 
+    nrow(),
+  "CALM1 vs CALM3" = identical_codons %>% 
+    filter(CALM1_vs_CALM3 == TRUE) %>% 
+    nrow(),
+  "CALM2 vs CALM3" = identical_codons %>% 
+    filter(CALM1_vs_CALM3 == TRUE) %>% 
+    nrow()) %>% 
+  pivot_longer(cols = everything(), 
+               names_to = "Comparison", 
+               values_to = "identical_codons") %>% 
+  mutate("perc_identity" = identical_codons/n_codons*100,
+         Comparison = str_replace_all(Comparison, "\\.", " ")) 
+
+colnames(df3)[2:3] <- c("Identical codons", "Percentage identity")
+
+df3 %>% 
+  s_table()
+```
+<br><br>
+  
+Comparison is conducted with the `ape` and `ggtree`packages. See [guide](https://eeob-macroevolution.github.io/Practicals/Intro_to_Phylo/intro_to_phylo.html) for `ape`.
+
+```{r}
+CALM1_sequence <- readDNAStringSet(here(fasta_dir, "CALM1_ENST00000356978.9.txt"))
+# names(CALM1_sequence)
+
+CALM2_sequence <- readDNAStringSet(here(fasta_dir, "CALM2_ENST00000272298.12.txt"))
+# names(CALM2_sequence)
+
+CALM3_sequence <- readDNAStringSet(here(fasta_dir, "CALM3_ENST00000291295.14.txt"))
+# names(CALM3_sequence)
+
+cam_genes <- c("CALM1", "CALM2", "CALM3")
+```
+
+#### DNA sequence of position amino acid positions 97-99
+<br> 
+  
+  * [CALM1](https://genome.ucsc.edu/cgi-bin/hgTracks?db=hg38&lastVirtModeType=default&lastVirtModeExtraState=&virtModeType=default&virtMode=0&nonVirtPosition=&position=chr14%3A90404373%2D90404399&hgsid=2364748821_2SZqexNE5fAP7RRsXV56KY2Jr4DZ)
+  * [CALM2](https://genome.ucsc.edu/cgi-bin/hgTracks?db=hg38&lastVirtModeType=default&lastVirtModeExtraState=&virtModeType=default&virtMode=0&nonVirtPosition=&position=chr2%3A47161836%2D47161868&hgsid=2364750159_bneb4lvAmozmNkYssFMsAKa2Wdy8)
+  * [CALM3](https://genome.ucsc.edu/cgi-bin/hgTracks?db=hg38&lastVirtModeType=default&lastVirtModeExtraState=&virtModeType=default&virtMode=0&nonVirtPosition=&position=chr19%3A46608837%2D46608869&hgsid=2364750797_O7Pam4IHefmqi8mVeMdBeyRZ1Wgu)
+  
+<br>
+```{r}
+DNA_N98 <- CALM_nt_df %>% 
+  filter(position %in% c(289:297)) %>% 
+  select(-fn) %>%
+  mutate(position = paste0("pos_", position)) %>% 
+  pivot_wider(names_from = position, values_from = nt) %>% 
+  rowwise() %>% 
+  mutate(sequence = paste0(c_across(pos_289:pos_297), collapse = "")) %>% 
+  ungroup() %>% 
+  select(gene_name, sequence)
+
+DNA_N98 <- DNA_N98 %>%
+  mutate(nine_mer = sequence) %>% 
+  select(-sequence) 
+
+split_nine_mer <- function(df) {
+  df <- df %>%
+    mutate(three_mer = str_sub(nine_mer, start = 4, end = 6),
+           five_mer = str_sub(nine_mer, start = 3, end = 7),
+           seven_mer = str_sub(nine_mer, start = 2, end = 8)) %>% 
+    dplyr::select(
+      gene_name, three_mer, five_mer, seven_mer, nine_mer, everything())
+}
+
+DNA_N98 <- split_nine_mer(DNA_N98)
+t1 <- DNA_N98
+
+colnames(t1) <- c("Gene", "3-mer", "5-mer", "7-mer", "9-mer")
+
+t1 %>% 
+  s_table()
+
+# DNA_string <- map(DNA_N98$sequence, DNAString)
+# map(DNA_string, translate)
+
+# translate(DNAString("AAT")) # N
+# translate(DNAString("AGT")) # S
+```
+The sequence of amino acids 97-99 is GNG. Conversion of the `AAT` codon to `AGT` codon results in N->S missense mutation. Notice: <br> 
+  
+  * Identical codons among position 98 in CALM1-3
+  * Identical seven-mers surrounding central A in N98 codon in CALM1 and CALM2
+  * Identical kmers surrounding central A in N98 codon in CALM1 and CALM2 in Bethune approach (see section **CALM1-3 kmers**)
+  * According to the gnomAD browser (v4.1), there are no mutations (missense or synonymous) that are observed in more than 1-3 individuals - unlikely that co-occurence of mutations in kmer affect N98 mutation rate. 
+<br>
+The change of one nucleotide in any of the three positions of the `AAT` codon results in following amino acids:
+```{r}
+return_aa <- function(selected_codon) {
+  aa <- translate(DNAString(selected_codon)) %>% 
+    as.character()
+}
+
+t2 <- data.frame(codon = c("AAT", "TAT", "CAT", "GAT", "ATT", "ACT", "AGT", "AAA", "AAC", "AAG")) %>% 
+  mutate(aa = map(codon, return_aa))
+
+t2 %>% 
+  kable() %>% 
+  kableExtra::kable_styling(
+    bootstrap_options = c("condensed", "striped"), 
+    full_width = FALSE, 
+    font_size = 14) %>% 
+  row_spec(2:4, background = "#1B9E77") %>% 
+  row_spec(5:7, background = "#D95F02") %>% 
+  row_spec(8:10, background = "#A6CEE3")
+```
+<br> 
+
+Notice: <br> 
+  
+  * Each color correspond to the substitution of either 1st, 2nd, or 3rd base. 
+  * `AAT` -> `AAC` results in synonymous mutation.
+  * Only one substitution can cause the N98S mutation
+  * N->S and N->N are caused by A>G and T>C, respectively. The two substitutions are **complementary**. 
+  * Two different single base substitutions results in change from N to K.
+  * `GGG` and `GGC` codons both results in G residue at position 97.  Why are one preferred compared to another when it potentially increases the risk of de novo mutations?
+
+#### DNA sequences corresponding to the N98 kmer - necessary? ADDRESSED LATER? FIXME
+```{r DNA sequences with identical kmers, fig.width = 10, fig.height = 6, out.width = "80%"}
+CALM1_kmers <- c("CAATG", "GCAATGG", "GGCAATGGT")
+CALM2_kmers <- c("CAATG", "GCAATGG", "GGCAATGGC")
+CALM3_kmers <- c("GAATG", "GGAATGG", "GGGAATGGC")
+```
+
+```{r }
+detect_pattern <- function(fn, kmer){
+  sequence <- readDNAStringSet(here(fasta_dir, fn)) %>%
+    as.character()
+  # fasta_headers <- names(sequence)
+  
+  sequence_collapsed <- paste0(sequence, collapse = "")
+  locations <- str_locate_all(sequence_collapsed, kmer)
+  
+  names(locations) <- kmer
+  return(locations)
+}
+
+CALM1_kmer_locations <- detect_pattern("CALM1_ENST00000356978.9.txt", CALM1_kmers)
+CALM2_kmer_locations <- detect_pattern("CALM2_ENST00000272298.12.txt", CALM2_kmers)
+CALM3_kmer_locations <- detect_pattern("CALM3_ENST00000291295.14.txt", CALM3_kmers)
+
+# CALM1
+position_0 = 90397029
+list1 <- map(
+  CALM1_kmer_locations, ~ as.data.frame(.x) %>% 
+    mutate(hg38_start = position_0 + start - 1,
+           hg38_end = position_0 + end - 1))
+
+df1 <- do.call(rbind, lapply(names(list1), function(n) {
+  cbind(sequence = n, list1[[n]])
+})) %>% 
+  mutate(gene = "CALM1")
+
+# CALM2
+position_0 = 47176511 
+list2 <- map(
+  CALM2_kmer_locations, ~ as.data.frame(.x) %>% 
+    mutate(hg38_start = position_0 - end + 1,
+           hg38_end = position_0 - start + 1))
+
+df2 <- do.call(rbind, lapply(names(list2), function(n) {
+  cbind(sequence = n, list2[[n]])
+})) %>% 
+  mutate(gene = "CALM2")
+
+position_0 = 46601330
+
+# CALM3
+list3 <- map(
+  CALM3_kmer_locations, ~ as.data.frame(.x) %>% 
+    mutate(hg38_start = position_0 + start - 1,
+           hg38_end = position_0 + end - 1))
+
+df3 <- do.call(rbind, lapply(names(list3), function(n) {
+  cbind(sequence = n, list3[[n]])
+})) %>% 
+  mutate(gene = "CALM3")
+
+bind_rows(df1, df2, df3) %>% 
+  scroll_table()
+```
+Notice: <br> 
+  
+  * CALM3 seems to be the only gene with multiple occurrences of seven-mer and nine-mer. 
+  * Five-mers (filtered for CALM3 nine-mers) can be compared. Count number of motifs with and without any A->G substitutions for the different motifs in gnomAD
+  * Check for presense of nine-mer pattern partions (may be present despite the absence of the nine-mer itself)
+
+<br><br>
+
+#### Identifying nine-mers from postions of interrest
+```{r Returning nine-mers, fig.width = 10, fig.height = 6, out.width = "80%"}
+return_nine_mer <- function(fn, position_of_interest) {
+  fasta_file <- here(fasta_dir, fn)
+  
+  dna_seqs <- readDNAStringSet(fasta_file)
+  
+  combined_dna <- DNAString(paste0(as.character(dna_seqs), collapse=""))
+  
+  exon_1 <- str_extract(names(dna_seqs[1]), "[0-9]+-[0-9]+")
+  strand <- str_extract(names(dna_seqs[1]), "strand=.") %>% str_remove(., "strand=")
+  
+  start_position <- if_else(
+    strand == "+", str_extract(exon_1, "^[0-9]+"), str_extract(exon_1, "[0-9]+$")) %>% 
+    as.numeric()
+  
+  distance_to_start = abs(start_position-position_of_interest)+1
+  
+  nine_mer <- subseq(combined_dna, start = distance_to_start-4, end = distance_to_start+4) %>% 
+    as.character()
+}
+
+# print(return_nine_mer("CALM1_ENST00000356978.9.txt", 90404386))
+```
+
+##### Validation with N98S
+```{r}
+df <- data.frame(
+  gene = cam_genes,
+  pos = c(90404386, 47161851, 46608853),
+  file = c("CALM1_ENST00000356978.9.txt", 
+           "CALM2_ENST00000272298.12.txt", 
+           "CALM3_ENST00000291295.14.txt"))
+df %>% 
+  mutate(nine_mer = map2_chr(file, pos, return_nine_mer)) %>% 
+  s_table()
+```
+Notice: <br> 
+  
+  * The DNA sequence of the three files (`CALM1_ENST00000356978.9.txt`, `CALM2_ENST00000272298.12.txt`, and `CALM3_ENST00000291295.14.txt`) is reported according according to the start of the transcript. Hence, the DNA sequence can be compared without conversion from `-` to `+` strand. 
+  <br><br>
+
+
+
+
+
+### Sliding windows
+```{r eval = FALSE}
+return_thirteen_mer <- function(fn, position_of_interest) {
+  fasta_file <- here(fasta_dir, fn)
+  
+  dna_seqs <- readDNAStringSet(fasta_file)
+  
+  combined_dna <- DNAString(paste0(as.character(dna_seqs), collapse=""))
+  
+  exon_1 <- str_extract(names(dna_seqs[1]), "[0-9]+-[0-9]+")
+  strand <- str_extract(names(dna_seqs[1]), "strand=.") %>% str_remove(., "strand=")
+  
+  start_position <- if_else(
+    strand == "+", str_extract(exon_1, "^[0-9]+"), str_extract(exon_1, "[0-9]+$")) %>% 
+    as.numeric()
+  
+  distance_to_start = abs(start_position-position_of_interest)+1
+  
+  thirteen_mer <- subseq(combined_dna, start = distance_to_start-6, 
+                         end = distance_to_start+6) %>% 
+    as.character()
+}
+# print(return_thirteen_mer("CALM1_ENST00000356978.9.txt", 90404386)) #n98
+
+df1 <- data.frame(
+  gene_name = "CALM1",
+  pos = seq(90397029+6, 90408268-6, by = 1),
+  file = c("CALM1_ENST00000356978.9.txt"))
+
+df2 <- data.frame(
+  gene_name = "CALM2",
+  pos = seq(47160084+6, 47176511-6, by = 1),
+  file = c("CALM2_ENST00000272298.12.txt"))
+
+df3 <- data.frame(
+  gene_name = "CALM3",
+  pos = seq(46601330+6, 46610782-6, by = 1),
+  file = c("CALM3_ENST00000291295.14.txt"))
+sliding_windows_thirteen_mer <- bind_rows(df1, df2, df3)
+
+sliding_windows_thirteen_mer <- sliding_windows_thirteen_mer %>% 
+  mutate(thirteen_mer = map2_chr(file, pos, return_thirteen_mer),
+         chr = str_replace_all(gene_name, c("CALM1" = "chr14",
+                                            "CALM2" = "chr2",
+                                            "CALM3" = "chr19")))
+saveRDS(sliding_windows_thirteen_mer, here(processed_path, "sliding_windows_thirteen_mer.rds"))
+```
+
+```{r}
+sliding_windows_thirteen_mer <- readRDS(here(processed_path, "sliding_windows_thirteen_mer.rds"))
+
+sliding_windows_thirteen_mer <- sliding_windows_thirteen_mer %>% 
+    mutate(
+      # mutation_type = str_sub(fn, start = 1, end = 3), 
+           central_nt = str_sub(thirteen_mer, start = 7, end = 7),
+           central_three_mer = str_sub(thirteen_mer, start = 6, end = 8),
+           central_five_mer = str_sub(thirteen_mer, start = 5, end = 9),
+           central_seven_mer = str_sub(thirteen_mer, start = 4, end = 10),
+           central_nine_mer = str_sub(thirteen_mer, start = 3, end = 11),
+           central_eleven_mer = str_sub(thirteen_mer, start = 2, end = 12))
+```
+
+
+#### Adding CDS information
+```{r annotating sequence, eval = FALSE}
+gencode_v41 <- rtracklayer::import.gff3(here(gtex_v9, "gencode.v41"))
+MANE_transcripts_v41 <- c("ENST00000356978.9", "ENST00000272298.12", "ENST00000291295.14")
+
+gencode_v41_CALM123 <- gencode_v41 %>% 
+  plyranges::filter(transcript_id %in% MANE_transcripts_v41)
+
+saveRDS(gencode_v41_CALM123, here(processed_path, "gencode_v41_CALM123.rds"))
+```
+
+```{r}
+gencode_v41_CALM123 <- readRDS(here(processed_path, "gencode_v41_CALM123.rds"))
+gencode_v41_CALM123 <- gencode_v41_CALM123 %>% 
+  plyranges::filter(type == "CDS")
+
+sliding_windows_GR <- makeGRangesFromDataFrame(
+  sliding_windows_thirteen_mer,
+  keep.extra.columns = TRUE,
+  seqnames.field = "chr",
+  start.field = "pos",
+  end.field = "pos")
+
+sliding_windows_CDS <- subsetByOverlaps(sliding_windows_GR, gencode_v41_CALM123) %>% 
+  as.data.frame() %>% 
+  transmute(chr = seqnames,
+            pos = start, 
+            anno = "CDS")
+# nrow(sliding_windows_CDS)
+
+sliding_windows_thirteen_mer <- sliding_windows_thirteen_mer %>% 
+  left_join(sliding_windows_CDS, by = c("chr", "pos")) # adding CDS info
+```
+
+
+
+#### Validation of returned CDS sequence
+```{r Validation of returned CDS sequence, fig.width = 10, fig.height = 6, out.width = "100%", results='hold'}
+
+fasta1 <- readAAStringSet(here(uniprot_dir, "CALM1.txt"))
+
+CALM_seq <- paste(fasta1[1,]) %>% 
+  str_split(., "", n = Inf) %>% 
+  unlist %>% 
+  tibble() %>% 
+  rowid_to_column()
+colnames(CALM_seq) <- c("protein_position", "ref_aa")
+
+return_cds <- function(gene) {
+  CDS_seq <- sliding_windows_thirteen_mer %>% 
+    filter(anno == "CDS") %>% 
+    filter(gene_name == gene) %>% 
+    arrange(pos) %>% 
+    pull(central_nt)
+  return(CDS_seq)
+}
+
+translate_cds <- function(cds) {
+  DNA_string <- Biostrings::DNAString(cds)
+  aa_seq <- Biostrings::translate(DNA_string) %>% 
+    paste() %>% 
+    str_remove(., "\\*")
+  return(aa_seq)
+}
+
+identical(paste(fasta1), return_cds("CALM1") %>% str_c(., collapse = "") %>% translate_cds)
+identical(paste(fasta1), return_cds("CALM2") %>% rev %>% str_c(., collapse = "") %>% translate_cds)
+identical(paste(fasta1), return_cds("CALM3") %>% str_c(., collapse = "") %>% translate_cds)
+```
+Notice: <br> 
+  
+  * Translated CDS sequence obtained from sliding window of CALM1 and CALM3 is identical with CAM amino acid sequence
+  * Translated CDS sequence obtained from sliding window of CALM2 is identical with CAM amino acid sequence when the CDS sequence are read in **reverse**. <br><br>
+
+
+To join the sliding windows of kmers with the mutation rates, following table is used for translation:
+```{r}
+mutation_type_translation <- read_csv(here(public_wes_wgs_dir, "mutation_translations.csv"))
+mutation_type_translation %>% 
+  arrange(type_carlson) %>% 
+  s_table()
+
+# mutation_type_translation %>% count(type_carlson, type_bethune, type_besenbacher)
+```
+<br><br>
+
+#### Adding CpG dinucleotide information
+```{r Adding CpG dinucleotide information, fig.width = 10, fig.height = 6, out.width = "100%"}
+sliding_windows_thirteen_mer <- sliding_windows_thirteen_mer %>% 
+  mutate(
+    cg_match = case_when(
+      str_sub(thirteen_mer, 7, 8) == "CG" ~ "pos_7_8",
+      str_sub(thirteen_mer, 6, 7) == "CG" ~ "pos_6_7",
+      TRUE ~ "no_match"
+    ),
+    cpg_status = if_else(cg_match == "no_match", "no", "yes")
+  ) 
+
+sliding_windows_thirteen_mer %>% 
+  distinct(gene_name, pos, thirteen_mer, anno, central_three_mer, cpg_status, cg_match) %>%
+  filter(anno == "CDS") %>% 
+  count(gene_name, anno, cg_match, cpg_status) %>% 
+  s_table()
+```
+Notice: <br> 
+  
+  * For each CpG dinucleotide, the mutation rate due to spontanous deamination is affected at two subsequent positions due to the methylation of both strands in the palindromic sequence. 
+
+<br><br>
+
+
+### Mutational models
+#### Carlson model
+Carlson et al. states following: *K-mers in the reference genome were counted bya 1-bp sliding window, so that every possible occurrence of that K-mer wasaccounted for (e.g., a run of 4 As is counted as two AAA 3-mers shifted by one base). For example, we observed 7548 C >T or G > A autosomal singletons occurring in an ATACGCA or TGCGTAT 7-mer motif (the underlined base)* - **Notice that the two 7-mers are REVERSE COMPLEMENT**. In other words, if a seven-mer cannot be matched among the extracted motif, the rev. comp motif can be used (see validation below). 
+```{r Carlson model, fig.width = 10, fig.height = 6, out.width = "100%"}
+carlson_seven_mer <- readxl::read_xlsx(
+  here(public_wes_wgs_dir, "carlson_nat_com_2018", "41467_2018_5936_MOESM3_ESM.xlsx"),
+  skip = 0, sheet = 4) %>% 
+  s_names %>% 
+  mutate(motif_extracted = str_extract(motif, "[A-z]+"),
+         motif_rev_comp = str_extract(motif, "\\([A-z]+") %>% 
+           str_remove(., "\\(")) %>% 
+  mutate(erv_rel_rate_calc = nervs/nmotifs,
+         erv_rel_rate_mask_calc = nervs_mask/nmotifs_mask)
+
+
+carlson_sliding_window <- bind_rows(
+  left_join(
+    sliding_windows_thirteen_mer,
+    carlson_seven_mer %>% 
+      select(-motif_rev_comp),
+    by = c("central_seven_mer" = "motif_extracted"),
+    relationship = "many-to-many"),
+  left_join(
+    sliding_windows_thirteen_mer,
+    carlson_seven_mer %>% 
+      select(-motif_extracted),
+    by = c("central_seven_mer" = "motif_rev_comp"),
+    relationship = "many-to-many")
+) %>% 
+  filter(!is.na(type)) %>% 
+  as_tibble() %>%
+  arrange(pos)
+
+carlson_sliding_window <- carlson_sliding_window %>% 
+  left_join(mutation_type_translation,
+            by = c("type" = "type_carlson",
+                   "central_nt" = "ref"))
+```
+After joining the `sliding_windows_thirteen_mer` object with the predicted mutation rates from the Carlson model, there are `r nrow(carlson_sliding_window)` rows of the object corresponding to 3 possible substitutions of each single base of CALM1-3 (`r nrow(sliding_windows_thirteen_mer)*3`). 
+<br><br>
+
+#### Bethune model
+```{r Bethune model, fig.width = 10, fig.height = 6, out.width = "100%"}
+kmerpapa <- readxl::read_xlsx(
+  here(public_wes_wgs_dir, "bethune_nat_com_2022", "41467_2022_35596_MOESM4_ESM.xlsx"),
+  skip = 1, sheet = 2)
+```
+[Tidyverse and Biostrings solution] (https://stackoverflow.com/questions/66272593/how-to-get-all-possible-sequences-from-iupac-notation-using-r)
+```{r}
+iupac_df <- IUPAC_CODE_MAP %>% 
+  enframe()
+
+iupac_df %>% 
+  s_table()
+```
+The IUPAC translation codes are shown above. Based on this translation table it is possible to identify patterns of interest. 
+
+```{r}
+translate_iupac <- function(seq) {
+  df <- tibble(seq) %>%
+    separate_rows(seq, sep = '(?<=.)(?=.)') %>% 
+    left_join(., iupac_df, by = c("seq" = "name")) %>% 
+    pull(value) %>% 
+    str_split("") %>% 
+    expand.grid(stringsAsFactors = FALSE) %>% 
+    unite("sequence", 1:nchar(seq), remove = TRUE, sep = "")
+  return(df)
+}
+### TEST 
+# translate_iupac("NRAGT")
+# result corresponds to 4*2*1*1*1
+```
+
+```{r}
+kmerpapa <- kmerpapa %>% 
+  filter(str_detect(mutation_type, "->")) %>% 
+  rowwise() %>% 
+  mutate(translated_seq = list(translate_iupac(pattern))) %>% 
+  ungroup()
+
+n_rows_AG <- kmerpapa %>% 
+  unnest(cols = translated_seq) %>% 
+  filter(mutation_type == "A->G") %>%
+  nrow
+
+### Validation of fixed fifth base (identical with translated sequence)
+# kmerpapa %>% 
+#   unnest(cols = translated_seq) %>% 
+#   mutate(fifth_char_pattern = str_sub(pattern, 5, 5),
+#          fifth_char_translated_seq = str_sub(sequence , 5, 5)) %>% 
+#   count(fifth_char_pattern, fifth_char_translated_seq)
+```
+Assuming that all nucleotides in 9-mer may be substituted there should be 4^9 (`r 4^9`) combinations. However, for each point-mutation, the fifth base is fixed. Therefore, there are 4^8 (`r 4^8`) combinations in accordance with the number of rows with `mutation_type = A->G` (`r n_rows_AG`). <br><br>
+
+```{r, eval = FALSE}
+return_rev_comp <- function(DNA_seq) {
+  DNAString(DNA_seq) %>% 
+    reverseComplement() %>% 
+    paste()
+}
+# test <- kmerpapa %>% 
+#   unnest(cols = translated_seq) %>% 
+#   select(mutation_type, sequence) %>% 
+#   dplyr::slice(1:5, n())
+# 
+# test %>%
+#   mutate(sequence_rev_comp = map_chr(sequence, return_rev_comp))
+
+# SLOW!
+kmerpapa_unnested <- kmerpapa %>% 
+  unnest(cols = translated_seq) %>% 
+  mutate(sequence_rev_comp = map_chr(sequence, return_rev_comp))
+
+saveRDS(kmerpapa_unnested, here(processed_path, "kmerpapa_unnested.rds")) 
+```
+<br><br>
+
+```{r}
+kmerpapa_unnested <- readRDS(here(processed_path, "kmerpapa_unnested.rds")) # reloaded due to slow run time
+```
+
+```{r}
+bethune_sliding_window = bind_rows(
+  left_join(
+    sliding_windows_thirteen_mer,
+    kmerpapa_unnested %>% 
+      select(-sequence_rev_comp),
+    by = c("central_nine_mer"= "sequence"),
+    relationship = "many-to-many"),
+  left_join(
+    sliding_windows_thirteen_mer,
+    kmerpapa_unnested %>% 
+      select(-sequence),
+    by = c("central_nine_mer"= "sequence_rev_comp"),
+    relationship = "many-to-many")
+) %>%
+  filter(!is.na(mutation_type)) %>%
+  as_tibble() %>%
+  arrange(pos)
+
+bethune_sliding_window <- bethune_sliding_window %>%
+  left_join(mutation_type_translation,
+            by = c("mutation_type" = "type_bethune",
+                   "central_nt" = "ref"))
+
+# bethune_sliding_window %>% 
+#   filter(anno == "CDS") %>%
+#   distinct(gene_name, pos, cpg_status) %>% 
+#   count(gene_name, cpg_status) %>% 
+#   pivot_wider(names_from = gene_name, values_from = n) %>% 
+#   s_table()
+```
+
+#### Oroperv model 
+```{r }
+N98_sequence <- data.frame(
+  gene_name = cam_genes,
+  pos = c(90404386, 47161851, 46608853)
+)
+
+N98_sequence <- left_join(N98_sequence, sliding_windows_thirteen_mer) %>% 
+  select(gene_name, thirteen_mer, central_nt) %>% 
+  mutate(
+    central_3mer = str_sub(thirteen_mer, start = 6, end = 8),
+    central_5mer = str_sub(thirteen_mer, start = 5, end = 9),
+    central_7mer = str_sub(thirteen_mer, start = 4, end = 10),
+    central_9mer = str_sub(thirteen_mer, start = 3, end = 11),
+    central_11mer = str_sub(thirteen_mer, start = 2, end = 12)
+  )
+
+N98_sequence_long <- N98_sequence %>% 
+  mutate(pattern = thirteen_mer) %>% 
+  pivot_longer(cols = central_nt:pattern)
+
+selected_kmers <- N98_sequence_long$value %>% unique %>% sort
+```
+
+```{r Read thirteen mer}
+read_thirteen_mer <- function(fn) {
+  tmp <- data.table::fread(here(besenbacher_unpub_path, fn)) %>% 
+    as_tibble()
+  colnames(tmp) <- c("pattern", "scaled_rate")
+  
+  tmp <- tmp %>% 
+    mutate(mutation_type = str_sub(fn, start = 1, end = 3), 
+           central_nt = str_sub(pattern, start = 7, end = 7),
+           central_three_mer = str_sub(pattern, start = 6, end = 8),
+           central_five_mer = str_sub(pattern, start = 5, end = 9),
+           central_seven_mer = str_sub(pattern, start = 4, end = 10),
+           central_nine_mer = str_sub(pattern, start = 3, end = 11),
+           central_eleven_mer = str_sub(pattern, start = 2, end = 12))
+}
+```
+<br><br>
+  
+##### N98S neighbours
+```{r, eval = FALSE}
+A2G_kmer <- read_thirteen_mer("A2G_scaled_rates.tsv")
+colnames(A2G_kmer)[5:9] <- c("central_3mer",
+                              "central_5mer", 
+                              "central_7mer",
+                              "central_9mer", 
+                              "central_11mer")
+
+A2G_kmer_filt <- A2G_kmer %>% 
+  filter(if_any(c(central_nt,
+                  central_3mer,
+                  central_5mer, 
+                  central_7mer,
+                  central_9mer, 
+                  central_11mer, 
+                  pattern), ~ .x %in% selected_kmers))
+
+A2G_kmer_filt_long <- A2G_kmer_filt %>% 
+  pivot_longer(cols = c(central_nt,
+                        central_3mer,
+                        central_5mer, 
+                        central_7mer,
+                        central_9mer, 
+                        central_11mer,
+                        pattern))
+
+saveRDS(A2G_kmer_filt_long, here(processed_path, "A2G_kmer_filt_long.rds"))
+```
+
+```{r N98S neighbours, fig.width = 8, fig.height = 6, out.width = "80%"}
+A2G_kmer_filt_long <- readRDS(here(processed_path, "A2G_kmer_filt_long.rds"))
+
+pattern_mut_rates <- N98_sequence_long %>% 
+  select(name, value) %>% 
+  distinct() %>% 
+  left_join(., A2G_kmer_filt_long,
+            by = c("name", "value"))
+
+pattern_mut_rates <- N98_sequence_long %>% 
+  select(name, value) %>% 
+  distinct() %>% 
+  left_join(., A2G_kmer_filt_long,
+            by = c("value"))
+
+mean_mut_rates <- pattern_mut_rates %>% 
+  group_by(value) %>% 
+  reframe(n = n(), 
+          mean = mean(scaled_rate))
+
+A2G_mean_rate <- mean_mut_rates %>% 
+  filter(value == "A") %>% 
+  pull(mean)
+
+mean_mut_rates <- mean_mut_rates %>% 
+  mutate(relative_mutation_rate = mean/A2G_mean_rate) # normalised earlier for CI
+
+kmer_levels <- c("Central 3mer", "Central 5mer", "Central 7mer", 
+                 "Central 9mer", "Central 11mer", "Central 13mer")
+
+N98_sequence_long <- N98_sequence_long %>% 
+  left_join(mean_mut_rates) %>% 
+  filter(value != "A") %>% 
+  mutate(name = str_replace_all(name, c("pattern" = "central_13mer",
+                                        "central_" = "Central ")),
+         name = factor(name, levels = kmer_levels),
+         gene_name = factor(gene_name, levels = cam_genes)) 
+
+# N98_sequence_long %>%
+#   ggplot(aes(x = value, y = relative_mutation_rate, color = gene_name)) +
+#   geom_point(size = 2.5,
+#              position = position_dodge(width = 0.5)) +
+#   facet_wrap(~name, scales = "free_x", ncol = 6) +
+#   labs(
+#     x = "",
+#     y = "Mutation rate normalised to mean A>G rate",
+#     color = "Gene name") +
+#   scale_color_manual(values = selected_colors$gene_name)
+
+N98_sequence_long_fc <- left_join(
+  N98_sequence_long %>% 
+    filter(gene_name == "CALM3") %>% 
+    select(gene_name, name, mean), 
+  N98_sequence_long %>%
+    select(name, mean, gene_name) %>% 
+    pivot_wider(values_from = mean, names_from = gene_name), 
+  by = "name") %>%
+  mutate(CALM1_fc = CALM1/mean,
+         CALM2_fc = CALM2/mean,
+         CALM3_fc = CALM3/mean) %>% 
+  select(name, ends_with("fc")) %>% 
+  pivot_longer(cols = -c(name), names_to = "comparison", values_to = "fold_change_to_CALM3") %>% 
+  mutate(gene_name = comparison %>% str_remove(., "_fc"))
+
+left_join(N98_sequence_long, N98_sequence_long_fc,
+          by = c("name", "gene_name")) %>%
+  ggplot(aes(x = value, y = fold_change_to_CALM3, color = gene_name)) +
+  geom_point(size = 2.5,
+             position = position_dodge(width = 0.5)) +
+  facet_wrap(~name, scales = "free_x", ncol = 6) +
+  labs(
+    x = "",
+    y = bquote("Mutation rate normalised to "~italic("CALM3")),
+    color = "Gene name") +
+  scale_color_manual(values = selected_colors$gene_name) +
+  theme(axis.text.x = element_text(size = 14),
+        axis.text.y = element_text(size = 14),
+        axis.title.x = element_text(size = 16),
+        axis.title.y = element_text(size = 16),
+        strip.text = element_text(size = 14),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14, face = "italic"))
+```
+The corresponding values are shown below in the table below
+  
+```{r}
+# N98_sequence_long %>% 
+#   select(name:relative_mutation_rate) %>% 
+#   distinct() %>% 
+#   arrange(relative_mutation_rate) %>% 
+#   s_table()
+
+left_join(N98_sequence_long, N98_sequence_long_fc,
+          by = c("name", "gene_name")) %>% 
+  select(gene_name, name, value, fold_change_to_CALM3) %>% 
+  distinct() %>% 
+  arrange(name, gene_name) %>% 
+  s_table()
+```
+<br><br>
+
+```{r}
+rm(A2G_kmer_filt_long, pattern_mut_rates)
+invisible(gc())
+```
+<br><br>
+  
+##### Oroperv mutation rates of all positions
+```{r Oroperv mutation rates of all positions, fig.width = 10, fig.height = 6, out.width = "100%", eval = FALSE}
+read_thirteen_mer_simple <- function(fn) {
+  tmp <- data.table::fread(here(besenbacher_unpub_path, fn)) %>% 
+    as_tibble()
+  colnames(tmp) <- c("pattern", "scaled_rate")
+  
+  tmp <- tmp %>% 
+    mutate(mutation_type = str_sub(fn, start = 1, end = 3))
+} # function is redefined in simple version to load and bind all files
+
+AC2N <- bind_rows(
+  read_thirteen_mer_simple("A2C_scaled_rates.tsv"),
+  read_thirteen_mer_simple("A2G_scaled_rates.tsv"), 
+  read_thirteen_mer_simple("A2T_scaled_rates.tsv"),
+  read_thirteen_mer_simple("C2G_scaled_rates.tsv"),
+  read_thirteen_mer_simple("C2A_scaled_rates.tsv"), 
+  read_thirteen_mer_simple("C2T_scaled_rates.tsv")
+)
+# Possible rows 4^12*6 (12 fully variable positions + three combinations for A + three combinations for central C)
+
+AC2N$sequence <- AC2N$pattern
+
+AC2N$sequence_rev_comp <- as.character(
+  reverseComplement(DNAStringSet(AC2N$sequence))
+)
+
+# INTEGRATE STRAND INFORMATION
+oroperv_sliding_window <- bind_rows(
+  left_join(
+    sliding_windows_thirteen_mer,
+    AC2N %>% 
+      select(-sequence),
+    by = c("thirteen_mer" = "sequence_rev_comp"),
+    relationship = "many-to-many") %>% 
+    mutate(joined_by = "sequence_rev_comp"),
+  left_join(
+    sliding_windows_thirteen_mer,
+    AC2N %>% 
+      select(-sequence_rev_comp),
+    by = c("thirteen_mer" = "sequence"),
+    relationship = "many-to-many") %>% 
+    mutate(joined_by = "sequence")
+)
+
+saveRDS(oroperv_sliding_window, here(processed_path, "oroperv_sliding_window.rds"))
+```
+
+```{r}
+oroperv_sliding_window <- readRDS(here(processed_path, "oroperv_sliding_window.rds"))
+```
+
+```{r , fig.width = 10, fig.height = 6, out.width = "100%"}
+oroperv_sliding_window <- oroperv_sliding_window %>%
+  filter(!is.na(mutation_type)) %>%
+  as_tibble() %>%
+  arrange(pos)
+
+# sliding_windows_thirteen_mer %>% nrow()*3
+# oroperv_sliding_window %>% nrow()
+
+# left_join(
+#   sliding_windows_thirteen_mer %>%
+#     select(gene_name, pos, file, thirteen_mer),
+#   oroperv_sliding_window,
+#   by = c("gene_name", "pos", "file", "thirteen_mer")) %>%
+#   filter(is.na(scaled_rate))
+```
+Notice: <br> 
+  
+  * 20 positions with missing information for three different mutations (see below). No CDS positions affected by missing information
+
+<br>
+  
+```{r}
+oroperv_sliding_window <- oroperv_sliding_window %>% 
+  left_join(mutation_type_translation, 
+            by = c("mutation_type" = "type_besenbacher",
+                   "central_nt" = "ref"))
+
+# oroperv_sliding_window %>% 
+#   count(central_nt, joined_by, cpg_status) %>% 
+#   s_table()
+```
+CpG dinucleotides are detected for C on central position and G on central position. Example below:
+
+```{r}
+oroperv_sliding_window %>% 
+  group_by(joined_by) %>% 
+  filter(cpg_status == "yes") %>% 
+  dplyr::slice(100) %>% 
+  select(thirteen_mer, central_nt, mutation_type, pattern) %>% 
+  s_table
+```
+Notice: <br> 
+  
+  * The G per se is not hypermutatable! The G is complementary to a C in a CpG and are therefore more prone to being mutated (over time).
+<br><br>
+
+
+#### CpG mutation rates per model
+```{r CpG mutation rates per model, fig.width = 10, fig.height = 6, out.width = "100%"}
+mutation_rates_all <- full_join(
+  bethune_sliding_window %>% 
+    select(gene_name, chr, pos, mutation_type, pattern, thirteen_mer, central_nt:central_eleven_mer, alt, scaled_rate, anno, cpg_status), 
+  carlson_sliding_window %>% 
+    select(gene_name, pos, type, type_bethune, motif, alt, erv_rel_rate), 
+  by = c("gene_name", "pos", "mutation_type" = "type_bethune", "alt")) 
+  
+mutation_rates_all <- left_join(
+  mutation_rates_all,
+  oroperv_sliding_window %>%
+    mutate(scaled_rate_oroperv = scaled_rate) %>%
+    select(gene_name, pos, type_bethune, alt, thirteen_mer, scaled_rate_oroperv),
+  c("gene_name", "pos", "mutation_type" = "type_bethune", "alt")
+)
+```
+<br><br>
+
+```{r}
+#fixme
+#combine models into one object
+#range per model
+#sig testeing necessary?
+```
+
+
+
+#### CpG sanity check of Oroperv (CDS)
+```{r CpG sanity check of Oroperv, fig.width = 10, fig.height = 6, out.width = "100%"}
+oroperv_sliding_window %>% 
+  # filter(anno == "CDS") %>%
+  ggplot(aes(x = mutation_type, y = scaled_rate)) +
+  geom_violin(draw_quantiles = 0.5) +
+  geom_jitter(aes(color = cpg_status), size = 1, alpha = 0.25) + 
+  facet_wrap(~gene_name, ncol = 1) + 
+  scale_y_continuous(transform = "log10") + 
+  scale_color_manual(values = selected_colors$cpg_status)
+```
+<br><br>
+  
+
+
+#### Unresolved questions
+List: <br> 
+
+  * A 
+  * B 
+  * C
+
+ <br><br> 
+
+
+<br><br>
+
+------------------------------------------------------------------------
+```{r computetime, echo=FALSE}
+time <- lubridate::date()
+```
+Report was finished `r time` <br>
+
+
+```{r}
+sessionInfo()
+```
+
+
+```{r rendering while keeping objects in global environment, echo = FALSE, eval=FALSE}
+rmarkdown::render("scripts/comparison_mutation_rates.Rmd", clean = TRUE, output_dir = "reports/")
+```
+<br>
