@@ -777,7 +777,7 @@ read_thirteen_mer <- function(fn) {
 ```
 <br><br>
   
-##### N98S neighbours
+##### N98S neighbours (first)
 ```{r, eval = FALSE}
 A2G_kmer <- read_thirteen_mer("A2G_scaled_rates.tsv")
 colnames(A2G_kmer)[5:9] <- c("central_3mer",
@@ -807,14 +807,14 @@ A2G_kmer_filt_long <- A2G_kmer_filt %>%
 saveRDS(A2G_kmer_filt_long, here(processed_path, "A2G_kmer_filt_long.rds"))
 ```
 
-```{r N98S neighbours, fig.width = 8, fig.height = 6, out.width = "80%"}
+```{r N98S neighbours (first) w8 h8, fig.width = 8, fig.height = 8, out.width = "80%"}
 A2G_kmer_filt_long <- readRDS(here(processed_path, "A2G_kmer_filt_long.rds"))
 
-pattern_mut_rates <- N98_sequence_long %>% 
-  select(name, value) %>% 
-  distinct() %>% 
-  left_join(., A2G_kmer_filt_long,
-            by = c("name", "value"))
+# pattern_mut_rates <- N98_sequence_long %>% 
+#   select(name, value) %>% 
+#   distinct() %>% 
+#   left_join(., A2G_kmer_filt_long,
+#             by = c("name", "value"))
 
 pattern_mut_rates <- N98_sequence_long %>% 
   select(name, value) %>% 
@@ -871,7 +871,8 @@ N98_sequence_long_fc <- left_join(
   pivot_longer(cols = -c(name), names_to = "comparison", values_to = "fold_change_to_CALM3") %>% 
   mutate(gene_name = comparison %>% str_remove(., "_fc"))
 
-left_join(N98_sequence_long, N98_sequence_long_fc,
+
+p1 <- left_join(N98_sequence_long, N98_sequence_long_fc,
           by = c("name", "gene_name")) %>%
   ggplot(aes(x = value, y = fold_change_to_CALM3, color = gene_name)) +
   geom_point(size = 2.5,
@@ -891,6 +892,11 @@ left_join(N98_sequence_long, N98_sequence_long_fc,
         legend.text = element_text(size = 14, face = "italic"))
 ```
 The corresponding values are shown below in the table below
+
+```{r N98S neighbours w10 h6, fig.width = 10, fig.height = 6, out.width = "80%"}
+p1
+```
+
   
 ```{r}
 # N98_sequence_long %>% 
@@ -913,6 +919,123 @@ rm(A2G_kmer_filt_long, pattern_mut_rates)
 invisible(gc())
 ```
 <br><br>
+  
+##### N98S neighbours (2nd)
+```{r N98S neighbours (2nd), fig.width = 10, fig.height = 6, out.width = "100%"}
+A2G_kmer <- read_thirteen_mer("A2G_scaled_rates.tsv")
+colnames(A2G_kmer)[5:9] <- c("central_3mer",
+                             "central_5mer", 
+                             "central_7mer",
+                             "central_9mer", 
+                             "central_11mer")
+
+AAT_rates <- A2G_kmer %>% 
+  filter(central_3mer == "AAT")
+# fixme. 
+# plot all rates. Mark exact match in red
+# Fix size and alpha
+# check for duplicate values. Expected number of values?
+
+N98_sequence_long <- N98_sequence %>%
+  mutate(pattern = thirteen_mer) %>%
+  pivot_longer(cols = central_nt:pattern)
+
+selected_kmers <- N98_sequence_long$value %>% unique %>% sort
+
+mut_rate_among_AAT_kmers <- bind_rows(
+  left_join(
+    N98_sequence_long,
+    AAT_rates %>% 
+      select(pattern, scaled_rate, central_5mer),
+    by = c("value" = "central_5mer")
+  ),
+  left_join(
+    N98_sequence_long, 
+    AAT_rates %>% 
+      select(pattern, scaled_rate, central_7mer),
+    by = c("value" = "central_7mer")
+  ),
+  left_join(
+    N98_sequence_long, 
+    AAT_rates %>% 
+      select(pattern, scaled_rate, central_9mer),
+    by = c("value" = "central_9mer")
+  ), 
+  left_join(
+    N98_sequence_long, 
+    AAT_rates %>% 
+      select(pattern, scaled_rate, central_11mer),
+    by = c("value" = "central_11mer")
+  ) 
+  ,
+  left_join(
+    N98_sequence_long,
+    AAT_rates %>%
+      mutate(central_13_mer = pattern) %>%
+      select(pattern, scaled_rate, central_13_mer),
+    by = c("value" = "central_13_mer")
+  )
+) 
+mut_rate_among_AAT_kmers %>% 
+  na.omit(scaled_rate) %>% 
+  count(value)
+
+# mut_rate_among_AAT_kmers %>% count(dot_alpha)
+kmer_levels <- c("Central 3mer", "Central 5mer", "Central 7mer", 
+                 "Central 9mer", "Central 11mer", "Central 13mer")
+
+mut_rate_among_AAT_kmers <- mut_rate_among_AAT_kmers %>% 
+  na.omit(scaled_rate) %>% 
+  mutate(
+    gene_name = factor(gene_name, levels = cam_genes),
+    name = str_replace(name, "pattern", "central_13mer"),
+    dot_alpha = case_when(
+      name == "central_5mer" ~ 0.01,
+      name == "central_7mer" ~ 0.05,
+      name == "central_9mer" ~ 0.15,
+      name == "central_11mer" ~ 0.5,
+      name == "central_13mer" ~ 1
+    ),
+    dot_size = case_when(
+      name == "central_5mer" ~ 0.01,
+      name == "central_7mer" ~ 0.03,
+      name == "central_9mer" ~ 0.10,
+      name == "central_11mer" ~ 0.5,
+      name == "central_13mer" ~ 1
+    ),
+    name = str_replace_all(name, c("central_" = "Central ")),
+    name = factor(name, levels = kmer_levels)
+    # ,
+    # dot_alpha = scales::rescale(dot_alpha, to = c(0.01, 1)),
+    # dot_size = scales::rescale(dot_size, to = c(0.02, 1))
+  )
+
+p1 <- mut_rate_among_AAT_kmers %>% 
+  ggplot(aes(x = value, y = scaled_rate, color = gene_name)) + 
+  geom_violin(draw_quantiles = c(0.25, 0.5, 0.75), drop = TRUE) +
+  geom_point(
+    aes(size = dot_size,
+        alpha = dot_alpha),
+    position = position_jitterdodge(dodge.width = 1)) +
+  facet_wrap(~name, scales = "free_x", ncol = 5) + 
+  scale_color_manual(values = selected_colors$gene_name) +
+  scale_y_continuous(
+    trans = "log10",
+    labels = scales::label_scientific()) + 
+  scale_size_continuous(range = c(0.01, 1)) + 
+  scale_alpha_continuous(range = c(0.01, 1)) + 
+  labs(x = "", 
+       y = "Mutation rate (Oroperv model)",
+       color = "Gene name")
+```
+
+
+```{r N98S neighbours (2nd) w10 h6, fig.width = 10, fig.height = 6, out.width = "80%"}
+p1
+```
+
+<br><br>
+  
   
 ##### Oroperv mutation rates of all positions
 ```{r Oroperv mutation rates of all positions, fig.width = 10, fig.height = 6, out.width = "100%", eval = FALSE}
@@ -1018,7 +1141,9 @@ Notice: <br>
 ```{r CpG mutation rates per model, fig.width = 10, fig.height = 6, out.width = "100%"}
 mutation_rates_all <- full_join(
   bethune_sliding_window %>% 
-    select(gene_name, chr, pos, mutation_type, pattern, thirteen_mer, central_nt:central_eleven_mer, alt, scaled_rate, anno, cpg_status), 
+    mutate(scaled_rate_bethune = scaled_rate) %>% 
+    select(gene_name, chr, pos, mutation_type, pattern, thirteen_mer, 
+           central_nt:central_eleven_mer, alt, scaled_rate_bethune, anno, cpg_status), 
   carlson_sliding_window %>% 
     select(gene_name, pos, type, type_bethune, motif, alt, erv_rel_rate), 
   by = c("gene_name", "pos", "mutation_type" = "type_bethune", "alt")) 
@@ -1027,34 +1152,391 @@ mutation_rates_all <- left_join(
   mutation_rates_all,
   oroperv_sliding_window %>%
     mutate(scaled_rate_oroperv = scaled_rate) %>%
-    select(gene_name, pos, type_bethune, alt, thirteen_mer, scaled_rate_oroperv),
+    select(gene_name, pos, type_bethune, alt, scaled_rate_oroperv),
   c("gene_name", "pos", "mutation_type" = "type_bethune", "alt")
-)
+) 
 ```
 <br><br>
 
-```{r}
-#fixme
-#combine models into one object
-#range per model
-#sig testeing necessary?
+#### Distribution of mutation rates
+```{r Distribution of mutation rates, fig.width = 10, fig.height = 6, out.width = "100%"}
+
+
+plot_violin <- function(model) {
+  
+  mutation_rates_all %>% 
+    filter(anno == "CDS") %>% 
+  # CDS_SNVs %>% 
+    ggplot(aes(x = mutation_type, y = get(paste(model)), fill = mutation_type)) +
+    geom_violin(draw_quantiles = c(0.25, 0.5, 0.75)) +
+    scale_y_continuous(
+      trans = "log10",
+      labels = scales::label_scientific()) +
+    labs(x = model, 
+         y = "Mutation rate",
+         fill = "Mutation type")
+}
+
+p1 <- plot_violin("erv_rel_rate") + xlab("Carlson model")
+p2 <- plot_violin("scaled_rate_bethune") + ylab("") + xlab("Bethune model")
+p3 <- plot_violin("scaled_rate_oroperv") + ylab("") + xlab("Oroperv model")
+
+p1 + p2 + p3 + plot_layout(ncol = 3, guides = "collect")
 ```
+<br><br>
+
+#### Summary stats among models
+```{r}
+mutation_rates_all %>% 
+  filter(!is.na(scaled_rate_oroperv)) %>% 
+  reframe(
+    min_erv = min(erv_rel_rate), 
+    median_erv = median(erv_rel_rate),
+    max_erv = max(erv_rel_rate),
+    min_bethune = min(scaled_rate_bethune), 
+    median_bethune = median(scaled_rate_bethune),
+    max_er_bethune = max(scaled_rate_bethune),
+    min_oroperv = min(scaled_rate_oroperv), 
+    median_oroperv = median(scaled_rate_oroperv), 
+    max_oroperv = max(scaled_rate_oroperv)
+  ) %>% 
+  mutate(across(everything(), ~ sprintf("%.1e", .))) %>%
+  # mutate(across(everything(), ~ sprintf("%.1g", .))) %>%
+  s_table()
+# Range as a measure is unaffected by the occurence of multiple sequence contexts with identical predicted mutation rates
+```
+<br><br>
+
+#### Biorender example
+```{r Biorender example, fig.width = 10, fig.height = 6, out.width = "100%"}
+mutation_rates_all %>% 
+  filter(anno == "CDS") %>% 
+# CDS_SNVs %>% 
+  # filter(aa_change == "N98S") %>% 
+  filter(thirteen_mer == "ATGGCAATGGTTA") %>% 
+  select(gene_name, mutation_type, chr, pos, thirteen_mer, 
+         erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv) %>% 
+  mutate(across(where(is.numeric), ~ sprintf("%.1e", .))) %>% 
+  arrange(mutation_type) %>% 
+  s_table()
+```
+<br><br>
 
 
+#### Comparison of models
+```{r}
+df <- data.frame(model_a = c("erv_rel_rate", "erv_rel_rate", "scaled_rate_bethune"),
+                 model_b = c("scaled_rate_bethune", "scaled_rate_oroperv", "scaled_rate_oroperv"))
 
-#### CpG sanity check of Oroperv (CDS)
-```{r CpG sanity check of Oroperv, fig.width = 10, fig.height = 6, out.width = "100%"}
-oroperv_sliding_window %>% 
-  # filter(anno == "CDS") %>%
-  ggplot(aes(x = mutation_type, y = scaled_rate)) +
-  geom_violin(draw_quantiles = 0.5) +
-  geom_jitter(aes(color = cpg_status), size = 1, alpha = 0.25) + 
-  facet_wrap(~gene_name, ncol = 1) + 
-  scale_y_continuous(transform = "log10") + 
-  scale_color_manual(values = selected_colors$cpg_status)
+# return_cor_p <- function(model_a, model_b) {
+#   cor.test(mutation_rates_all[[model_a]], mutation_rates_all[[model_b]], method = cor_method)$p.value
+# }
+# 
+# return_cor_est <- function(model_a, model_b) {
+#   cor.test(mutation_rates_all[[model_a]], mutation_rates_all[[model_b]], method = cor_method)$estimate
+# }
+
+
+return_cor_p <- function(model_a, model_b) {
+  distinct_mut_rates <- mutation_rates_all %>%
+    filter(anno == "CDS") %>% 
+    select(all_of(c(model_a, model_b))) %>%
+    distinct()
+  cor.test(distinct_mut_rates[[model_a]], distinct_mut_rates[[model_b]], method = cor_method)$p.value
+}
+
+return_cor_est <- function(model_a, model_b) {
+  distinct_mut_rates <- mutation_rates_all %>%
+    filter(anno == "CDS") %>% 
+    select(all_of(c(model_a, model_b))) %>%
+    distinct()
+  cor.test(distinct_mut_rates[[model_a]], distinct_mut_rates[[model_b]], method = cor_method)$estimate
+}
+
+n_distinct_comparisons <- function(model_a, model_b) {
+  distinct_mut_rates <- mutation_rates_all %>%
+    filter(anno == "CDS") %>% 
+    select(all_of(c(model_a, model_b))) %>%
+    distinct()
+  nrow(distinct_mut_rates )
+}
+```
+<br> 
+
+```{r Pearson correlations, fig.width = 10, fig.height = 5, out.width = "100%"}
+cor_method = "pearson"
+df %>% 
+  mutate(p_value = map2_dbl(model_a, model_b, return_cor_p),
+         estimate = map2_dbl(model_a, model_b, return_cor_est),
+         estimate_sqr = estimate^2,
+         n_comparisons =  map2_dbl(model_a, model_b, n_distinct_comparisons)) %>% 
+  s_table()
+```
+There are in total 4050 possible predicted mutation rates. The number of distinct scores depend on the number of distinct contexts for the different models. The p-values correspond to 2*10^-16. 
+<br><br>
+
+```{r Comparison of models, fig.width = 10, fig.height = 12, out.width = "100%"}
+plot_scatter <- function(model_a, model_b) {
+  distinct_mut_rates <- mutation_rates_all %>%
+    filter(anno == "CDS") %>% 
+    select(all_of(c(model_a, model_b, "mutation_type", "cpg_status"))) %>% 
+    distinct()
+  distinct_mut_rates %>% 
+    ggplot(aes(x = get(paste(model_a)), 
+               y = get(paste(model_b)), 
+               color = cpg_status)) + 
+    geom_point(alpha = 0.25) +
+    facet_wrap(~mutation_type, ncol = 3) + 
+    scale_y_continuous(transform = "log10",
+                       labels = scales::label_scientific()) +
+    scale_x_continuous(transform = "log10",
+                       labels = scales::label_scientific()) + 
+    scale_color_manual(values = selected_colors$cpg_status) +
+    labs(x = model_a,
+         y = model_b, 
+         color = "CpG dinucleotide")
+    
+}
+p1 <- plot_scatter("erv_rel_rate", "scaled_rate_bethune") + 
+  labs(x = "Carlson model", y = "Bethune model")
+p2 <- plot_scatter("erv_rel_rate", "scaled_rate_oroperv") +
+  labs(x = "Carlson model", y = "Oroperv model")
+p3 <- plot_scatter("scaled_rate_bethune", "scaled_rate_oroperv") +
+  labs(x = "Bethune model", y = "Oroperv model")
+
+p1 + p2 + p3 + plot_layout(ncol = 1, guides = "collect")
 ```
 <br><br>
   
+
+### Variant effect prediction of CDS variants
+```{r Variant effect prediction of CDS variants, fig.width = 10, fig.height = 6, out.width = "100%"}
+
+mutation_rates_all <- mutation_rates_all %>% 
+   mutate(
+    ref_nt_vep = if_else(
+      gene_name == "CALM2", 
+      str_replace_all(central_nt, c("A" = "1", "T" = "2", "C" = "3", "G" = "4")) %>%
+        str_replace_all(c("1" = "T", "2" = "A", "3" = "G", "4" = "C")), central_nt),
+    alt_nt_vep = if_else(
+      gene_name == "CALM2", 
+      str_replace_all(alt, c("A" = "1", "T" = "2", "C" = "3", "G" = "4")) %>%
+        str_replace_all(c("1" = "T", "2" = "A", "3" = "G", "4" = "C")), alt),
+    variant_VEP_input = paste(
+      chr %>% str_extract(., "[0-9]+"),
+      pos - 1, 
+      ref_nt_vep,
+      alt_nt_vep,
+      sep = ":")) %>% 
+  dplyr::select(-c(ref_nt_vep, alt_nt_vep))
+
+
+```
+<br><br>
+
+```{r eval = FALSE}
+mutation_rates_all %>% 
+  filter(anno == "CDS") %>%
+  select(variant_VEP_input) %>% 
+  write_tsv(., here(processed_path, "VEP_input_mutation_rates.tsv"), col_names = FALSE)
+```
+Notice: <br> 
+  
+  * Since CALM2 is located on minus strand, the complementary base to the central nt of the nine-mer is used for ref and alt. <br><br>
+
+```{r}
+#fixme: Create bject with mutation rates and VEP output. Save as RDS for visualisation. 
+```
+
+
+#### Sanity checks of VEP output
+```{r}
+VEP_output <- read_tsv(here(processed_path, "VEP_output_mutation_rates.txt")) %>%
+  s_names
+colnames(VEP_output)[1] <- "variant_VEP_input"
+# 
+# VEP_output_2 <- read_tsv(here(processed_path, "VEP_output_mutation_rates_predictions.txt")) %>% 
+#   s_names
+# colnames(VEP_output_2)[1] <- "variant_VEP_input"
+# 
+# identical(VEP_output[, 1:44], VEP_output[, 1:44])
+
+# VEP_output <- read_tsv(here(processed_path, "VEP_output_mutation_rates_predictions.txt")) %>% 
+#   s_names
+
+# colnames(VEP_output)[1] <- "variant_VEP_input"
+
+main_transcripts_v41 <- c("ENST00000356978.9", "ENST00000272298.12", "ENST00000291295.14")
+
+VEP_output <- VEP_output %>% 
+  filter(feature %in% main_transcripts_v41) %>% 
+  mutate(protein_position = protein_position %>% as.numeric(),
+         ref_aa = str_extract(amino_acids, "^[A-z]"),
+         aa_change = paste0(str_extract(amino_acids, "^[A-Z]{1}"), 
+                               protein_position,
+                               str_extract(amino_acids, "[A-Z]{1}$")))
+
+# VEP_output %>%
+#   count(gene, protein_position, ref_aa) %>%
+#   count(n)
+
+protein_seq <- VEP_output %>% 
+  distinct(protein_position, ref_aa) %>% 
+  pull(ref_aa) 
+
+# Alt test - compare with UKB? IcalmR?
+```
+Sanity checks: <br> 
+  
+  * Expected rows (450 nt, 3 genes, 3 possible substitutions): 4050. Rows in output: `r nrow(VEP_output)`.
+  * Identical protein sequence among the ref amino acid among CALM1-3: `r identical(paste(fasta1), protein_seq[1:149] %>% str_c(collapse = ""))`.
+<br><br>
+
+```{r}
+VEP_output <- VEP_output %>% 
+  mutate(temp = str_extract(location, "[0-9]+:[0-9]+")) %>% 
+  separate(temp, into = c("chr", "genomic_position"), sep = ":") %>% 
+  mutate(genomic.position.grch38 = paste0(
+    chr, "_", genomic_position, "_", ref_allele, "_", allele))
+
+df <- VEP_output %>% 
+  select(genomic.position.grch38, variant_VEP_input, location, aa_change)
+
+# fixme atlas
+# comparison_df <- left_join(
+#   atlas_v24 %>% 
+#     distinct(genomic.position.grch38, gene, aa.residue, aa.change, repository) %>% 
+#     filter(repository %in% c("UKB", "gnomAD", "iCalmR")),
+#   df,
+#   by = c("genomic.position.grch38"))
+# 
+# n_identical <- comparison_df %>% 
+#   filter(aa.change == aa_change) %>% 
+#   nrow()
+```
+<br><br>
+
+
+#### Consequences of all single-nucleotide substitions in CDS
+```{r}
+CDS_SNVs <- left_join(
+  mutation_rates_all,
+  VEP_output %>%
+    select(
+      variant_VEP_input, consequence, cds_position, 
+      protein_position, aa_change, genomic.position.grch38
+    ),
+  by = c("variant_VEP_input" = "variant_VEP_input")) %>% 
+  filter(anno == "CDS") %>% 
+  mutate(
+    cds_position = as.numeric(cds_position), 
+    codon_position = 
+      if_else(cds_position %in% seq(1, 451, by = 3), 1, 
+              if_else(cds_position %in% seq(2, 452, by = 3), 2,
+                      if_else(cds_position %in% seq(3, 450, by = 3), 3, 0))) %>%
+      as.factor())
+
+# CDS_SNVs %>% count(codon_position)
+# range(CDS_SNVs$cds_position)
+
+t1 <- CDS_SNVs %>% 
+  count(gene_name, consequence) %>% 
+  pivot_wider(names_from = gene_name,values_from = n)
+
+t2 <- t1 %>% 
+  reframe(across(CALM1:CALM3, sum))
+
+t1 %>% 
+  s_table()
+
+t2 %>% 
+  s_table()
+```
+
+```{r, eval = FALSE}
+saveRDS(CDS_SNVs, here(processed_path, "CDS_SNVs.rds"))
+```
+As expected there are nine different single-nucleotide substations for start lost corresponding to three substitutions at three positions of the AUG codon. The numbers are visualised below:   
+
+```{r Consequence among codon positions, fig.height = 4, fig.width= 8}
+CDS_SNVs %>% 
+  ggplot(aes(x = gene_name, fill = consequence)) +
+  geom_bar() +
+  facet_wrap(~codon_position, ncol = 3) +
+  labs(fill = "Consequence",
+       x = "Gene name",
+       y = "Count",
+       title = "Consequence among codon positions") +
+  scale_y_continuous(limits = c(0,450), breaks = seq(0, 450, 50))
+
+# CDS_SNVs %>%
+#   filter(codon_position == 2) %>%
+#   count(consequence)
+
+# CDS_SNVs %>% 
+#   filter(codon_position == 1) %>% 
+#   filter(str_detect(consequence, "synonymous_variant")) %>% 
+#   count(aa_change) 
+```
+Notice: <br> 
+  
+  * There are no synonymous mutations based on SNV on position 2 in codons
+  * There are two types of synonymous mutations (L->L and R->R) based on SNV on position 1 in codons
+<br><br>
+
+#### N98S among models
+```{r N98S among models, fig.width = 10, fig.height = 6, out.width = "100%"}
+t1 <- CDS_SNVs %>%
+  filter(aa_change == "N98S") %>% 
+  arrange(gene_name) %>% 
+  select(gene_name, thirteen_mer, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv)
+
+# t1 %>% 
+#   write_csv()
+
+colnames(t1) <- c("Gene", "Sequence", "Carlson model", "Bethune model", "Oroperv model" )
+
+t1 %>% 
+  mutate(across(where(is.numeric), ~ sprintf("%.1e", .))) %>% 
+  s_table()
+```
+<br><br>
+
+
+#### Mutation rates among EF-loops
+```{r Mutation rates among EF-loops, fig.width = 6, fig.height = 6, out.width = "80%"}
+EF1 <- c(21:32)
+EF2 <- c(57:68)
+EF3 <- c(94:105)
+EF4 <- c(130:141)
+EF_vec <- c(EF1, EF2, EF3, EF4)
+
+CDS_SNVs <- CDS_SNVs %>% 
+  mutate(structure = 
+           if_else(protein_position %in% EF1, "EF1", 
+                   if_else(protein_position %in% EF2, "EF2",
+                           if_else(protein_position %in% EF3, "EF3",
+                                   if_else(protein_position %in% EF4, "EF4", "Remaining residues")))))
+
+CDS_SNVs %>% 
+  filter(str_detect(consequence, "missense_variant")) %>% 
+  ggplot(aes(x = structure, y = erv_rel_rate , color = structure)) + 
+  geom_boxplot(outlier.shape = NA) + 
+  geom_point(alpha = 0.5, position = position_jitterdodge(dodge.width = 0.80)) +
+  scale_y_continuous(trans = "log10") +
+  labs(y = "Frequency", 
+       x = "Structure",
+       color = "Structure")
+
+CDS_SNVs %>% 
+  filter(str_detect(consequence, "missense_variant")) %>% 
+  group_by(structure, gene_name) %>% 
+  slice_max(erv_rel_rate, n = 1) %>% 
+  arrange(structure, gene_name) %>%
+  select(gene_name, mutation_type, cpg_status, aa_change)
+#fixme: include all models. Consider sum of mutation rates for model A and B. 
+```
+<br><br>
 
 
 #### Unresolved questions

@@ -52,6 +52,8 @@ projects_path <- str_remove(root_path, "/[A-z]+$")
 title <- str_replace_all(title, " ", "_")
 fig_path <- here("results", "images", title, "/")
 tab_path <- here("results", "tables", title, "/")
+public_wes_wgs_dir <- here(projects_path, "public_wes_wgs", "data")
+variants_path <- here(public_wes_wgs_dir, "calm_variants", "icalmr_v2")
 
 # global options
 opts_knit$set(root.dir = root_path)
@@ -267,8 +269,130 @@ Ten mutations were observed in more than one gene.
 <br><br>
 
 
+### Halling scores
+Scores are available from supplementary material of [Halling et al. 2014](https://www.pnas.org/doi/10.1073/pnas.1600385113)
+```{r Halling scores, fig.width = 10, fig.height = 6, out.width = "100%"}
+# root_path <- here()
+# projects_path <- str_remove(root_path, "/[A-z]+$")
+
+cons_scores <- readxl::read_xlsx(
+  here(projects_path, "ukbb","data", "conservation_scores", "pnas.1600385113.sd02_modified.xlsx"))
+
+cons_scores_tidy <- cons_scores %>% 
+  pivot_longer(-"residue", names_to = "position", values_to = "frequency") %>% 
+  mutate(pos = as.numeric(position)+1) %>% 
+  arrange(pos) %>% 
+  select(-position)
+
+# cons_scores_tidy %>% 
+#   filter(frequency != 0) %>% 
+#   distinct(frequency) %>% 
+#   slice_min(frequency, n = 5)
+
+EF1 <- c(21:32)
+EF2 <- c(57:68)
+EF3 <- c(94:105)
+EF4 <- c(130:141)
+EF_vec <- c(EF1, EF2, EF3, EF4)
+
+cons_scores_tidy <- cons_scores_tidy %>% 
+  mutate(structure = 
+           if_else(pos %in% EF1, "EF1", 
+                   if_else(pos %in% EF2, "EF2",
+                           if_else(pos %in% EF3, "EF3",
+                                   if_else(pos %in% EF4, "EF4", "Remaining residues")))))
+
+# cons_scores_tidy %>% 
+#   count(structure) # expected counts
+```
+<br>  
   
+#### Most frequent residue within EF acid loops
+CaM consist of four EF acid loops each constituted by 12 conserved amino acids. 
+```{r , fig.width = 10, fig.height = 6, out.width = "100%"}
+# most frequent aa per position
+most_freq_per_pos <- cons_scores_tidy %>% 
+  group_by(pos) %>% 
+  slice_max(frequency, n = 1) %>% 
+  ungroup
+
+ef_limits <- most_freq_per_pos %>% 
+  filter(structure != "Remaining residues") %>% 
+  group_by(structure) %>% 
+  reframe(limits = range(pos)) %>% 
+  pull()
+
+most_freq_per_pos %>% 
+  filter(pos %in% ef_limits) %>%
+  distinct(residue, pos, structure) %>% 
+  s_table()
+```
+The boundaries of the loops are shown above. As expeced, the most frequent residues at position 1 and 12 are D and E, respectively, for each of the four loops. 
+
+```{r Most frequent residue within EF acid loops, fig.width = 6, fig.height = 4, out.width = "80%"}
+most_freq_per_pos %>% 
+  ggplot(aes(x = structure, y = frequency, color = structure)) + 
+  geom_boxplot(outlier.shape = NA) + 
+  geom_point(alpha = 0.5, position = position_jitterdodge(dodge.width = 0.80)) +
+  scale_y_continuous(limits = c(0,1)) + 
+  labs(y = "Frequency", 
+       x = "Structure",
+       color = "Structure")
+
+
+most_freq_per_pos <- most_freq_per_pos %>%
+  mutate(
+    icalm_mutated = if_else(pos %in% icalmv2_updated$pos,
+                            "Yes",
+                            "No"))
+
+most_freq_per_pos %>%
+  ggplot(aes(x = structure, y = frequency)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_point(aes(color = icalm_mutated),
+             alpha = 0.5,
+             position = position_jitterdodge(dodge.width = 0.80)) +
+  scale_y_continuous(limits = c(0,1)) +
+  labs(y = "Frequency",
+       x = "Structure",
+       color = "Missense observed in ICalmR")
+
+most_freq_per_pos_EF <- most_freq_per_pos %>% 
+  filter(structure != "Remaining residues")
+
+# kruskal.test(frequency ~ structure, data = most_freq_per_pos)
+kruskal.test(frequency ~ structure, data = most_freq_per_pos_EF)
+```
+Notice: <br> 
   
+  * 
+  *
+
+
+```{r}
+inheritance_df <- readxl::read_xlsx(here(variants_path, "icalmr_v2_inheritance.xlsx")) %>%
+  s_names
+colnames(inheritance_df)[1] <- "gene_name"
+
+inheritance_df %>% 
+  count(pt_direct_genotyping, variant_transmission) %>% 
+  s_table()
+
+distinct_de_novo_mut <- inheritance_df %>% 
+  filter(variant_transmission == "de novo mut") %>% 
+  distinct(aminoacid_change, gene_name)
+
+distinct_de_novo_var <- inheritance_df %>% 
+  filter(variant_transmission == "de novo mut") %>% 
+  distinct(aminoacid_change, gene_name, nucleotide_change )
+```
+
+
+
+<br><br>
+
+<br><br>
+
 
 
 #### Unresolved questions
@@ -278,7 +402,6 @@ List: <br>
   * B 
   * C
 
- <br><br> 
 
 
 <br><br>
