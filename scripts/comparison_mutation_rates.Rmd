@@ -28,7 +28,6 @@ theme_set(theme_bw() +
                   strip.text = element_text(size = 8),
                   strip.background = element_rect(fill="white"),
                   panel.spacing = unit(0.1, "lines")))
-# update_geom_defaults("vline", aes(linewidth = 0.75))
 
 # paths
 root_path <- here()
@@ -50,8 +49,9 @@ besenbacher_unpub_path <- here(public_wes_wgs_dir, "besenbacher_unpublished", "C
 # global options
 opts_knit$set(root.dir = root_path)
 opts_chunk$set(message = FALSE,
-               dpi = 300,
+               dpi = 1200,
                dev = "jpeg",
+               # dev = "svg",
                fig.width = 6,
                fig.height = 6,
                fig.align="center", 
@@ -81,6 +81,14 @@ selected_theme <- theme(
   legend.text = element_text(size = 12),
   legend.title = element_text(size = 14),
   strip.text = element_text(size = 12))
+
+s_names <- function (df) 
+{
+    colnames(df) <- tolower(stringr::str_replace_all(colnames(df), 
+        c(` \\| ` = "_", ` - ` = "_", ` ` = "_", `|` = "", `-` = "_", 
+            `:` = "", `\\(` = "", `\\)` = "", `\\+` = "_", `#` = "")))
+    return(df)
+}
 
 ```
 
@@ -1275,7 +1283,7 @@ df %>%
 There are in total 4050 possible predicted mutation rates. The number of distinct scores depend on the number of distinct contexts for the different models. The p-values correspond to 2*10^-16. 
 <br><br>
 
-```{r Comparison of models, fig.width = 10, fig.height = 12, out.width = "100%"}
+```{r Comparison of models, fig.width = 6, fig.height = 9, out.width = "100%"}
 plot_scatter <- function(model_a, model_b) {
   distinct_mut_rates <- mutation_rates_all %>%
     filter(anno == "CDS") %>% 
@@ -1485,14 +1493,12 @@ Notice: <br>
 <br><br>
 
 #### N98S among models
-```{r N98S among models, fig.width = 10, fig.height = 6, out.width = "100%"}
+##### Option 1
+```{r Option 1, fig.width = 10, fig.height = 6, out.width = "100%"}
 t1 <- CDS_SNVs %>%
   filter(aa_change == "N98S") %>% 
   arrange(gene_name) %>% 
   select(gene_name, thirteen_mer, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv)
-
-# t1 %>% 
-#   write_csv()
 
 colnames(t1) <- c("Gene", "Sequence", "Carlson model", "Bethune model", "Oroperv model" )
 
@@ -1502,9 +1508,432 @@ t1 %>%
 ```
 <br><br>
 
+##### Option 2
+```{r Option 2, fig.width = 10, fig.height = 6, out.width = "100%"}
+t1 <- CDS_SNVs %>%
+  filter(aa_change == "N98S") %>% 
+  arrange(gene_name) %>% 
+  select(gene_name, thirteen_mer, mutation_type, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv)
+
+colnames(t1) <- c("Gene", "Sequence", "Mutation type", "Carlson model", "Bethune model", "Oroperv model" )
+
+t1 %>% 
+  mutate(across(where(is.numeric), ~ sprintf("%.1e", .))) %>% 
+  s_table()
+```
+<br><br>
+
+
+#### Confirmed transmission patterns
+**Just to clarify, “NA” for an isolated, genetically tested case refers to the unavailability of one or both parents to screening, making it impossible to define whether the variant  is de novo.  Family members who suddenly died before genotyping are assumed to have inherited the same CALM variant found in the proband.** 
+
+```{r Confirmed transmission patterns, fig.width = 10, fig.height = 6, out.width = "100%"}
+inheritance_df <- readxl::read_xlsx(here(variants_path, "icalmr_v2_inheritance.xlsx")) %>%
+  s_names
+colnames(inheritance_df)[1] <- "gene_name"
+
+inheritance_df %>% 
+  count(pt_direct_genotyping, variant_transmission) %>% 
+  s_table()
+
+distinct_de_novo_mut <- inheritance_df %>% 
+  filter(variant_transmission == "de novo mut") %>% 
+  distinct(aminoacid_change, gene_name)
+
+distinct_de_novo_var <- inheritance_df %>% 
+  filter(variant_transmission == "de novo mut") %>% 
+  distinct(aminoacid_change, gene_name, nucleotide_change )
+```
+Notice: <br> 
+  
+  * 64 de novo as expected. `r nrow(distinct_de_novo_mut)` different missense *mutations*. `r nrow(distinct_de_novo_var)` different missense *variants* 
+<br>
+  
+##### Parental mosaicism
+9 possible germline mosaicisms (only 4 stated in original paper EHJ paper). 
+```{r}
+inheritance_df %>% 
+  filter(variant_transmission == "parental_mosaicism") %>% 
+  s_table()
+```
+
+However, possible that they represent four events! Notice that the D130G mutation is observed 6 times within two families. Possible familiy described in [Circ G&P](https://www.ahajournals.org/doi/epub/10.1161/CIRCGEN.119.002581). Observed families affected by mosaicism: <br> 
+    
+  * Five D130G carriers with one WT and one germline mosaic parent.
+  * E141K. One mosaic parent - multiple miscarriages in families
+<br>
+
+G114W mosaic family described in [Brohus 2021 2b](https://academic.oup.com/europace/article/23/3/441/5983835?login=true)
+
+
+#### Predicted mutation rates of de novo variant carriers
+```{r Predicted mutation rates of de novo variant carriers, fig.width = 10, fig.height = 6, out.width = "100%"}
+
+de_novo_events <- bind_rows(
+  inheritance_df %>%
+    filter(variant_transmission == "de novo mut"),
+  inheritance_df %>%
+    filter(pt_direct_genotyping == "tested" &
+             variant_transmission == "parental_mosaicism") %>%
+    distinct()
+)
+
+# left_join(
+#   de_novo_events %>%
+#     count(gene_name, name = "total_per_gene"),
+#   pred_sum_stat %>%
+#     select(gene_name, sum_per_gene_scaled_rate)) %>%
+#   mutate(estimated_population_size = total_per_gene/sum_per_gene_scaled_rate,
+#          sum_per_gene_scaled_rate = sprintf("%.2e", sum_per_gene_scaled_rate)) %>%
+#   s_table()
+# 
+de_novo_events <- de_novo_events %>%
+  mutate(
+    transcript = if_else(gene_name == "CALM1", "ENST00000356978",
+                         if_else(gene_name == "CALM2", "ENST00000272298",
+                                 if_else(gene_name == "CALM3", "ENST00000291295", "no match"))),
+         TransVar_input = paste0(transcript, ":", nucleotide_change))
+```
+
+```{r, eval = FALSE}
+input_df <- de_novo_events %>% 
+  mutate(AA.residue = str_extract(aminoacid_change, "[A-Z][0-9]{1,3}") %>% 
+           str_remove(., "[A-z]") %>% 
+           as.numeric()) %>% 
+  select(gene_name, nucleotide_change, AA.residue, TransVar_input) %>%
+  distinct() %>% 
+  mutate(nucleotide_pos = str_extract(nucleotide_change, "[0-9]+") %>% 
+           as.numeric()) %>% 
+  mutate(nearest_int_up = ceiling(nucleotide_pos/3)) 
+
+input_df %>% 
+  filter(nearest_int_up == AA.residue) # No discorance between aa pos and nuc. pos
+
+input_df %>%
+  select(TransVar_input) %>%
+  write_csv(., here(variants_path, "TransVar_input_2025_09_08.csv"))
+# Input was manually pasted into Transvar. (https://bioinformatics.mdanderson.org/transvar/)
+# “genomic.position.GRCh38” was inferred using the assumed transcript (not reported in registry) 
+# and nucleotide change as input (ENST00000356978:c.161A>T). 
+# Following inputs were selected: “Reverse Annotation: cDNA”, “GRCh38/hg38”, and “GENCODE”. 
+```
+
+```{r}
+TransVar_results <- read_csv(
+  here(variants_path, "transvar_results_2025_09_08.csv")
+  ) %>% s_names
+
+TransVar_results <- TransVar_results %>% 
+  mutate(position = 
+           str_extract(`coordinatesgdna/cdna/protein`, "[0-9]+:g.[0-9]+") %>% 
+           str_replace_all(., c(":" = "_",
+                                "g." = "")),
+         change = str_extract(`coordinatesgdna/cdna/protein`, "[A-Z]>[A-Z]") %>% 
+           str_replace_all(., c(">" = "_")),
+         genomic.position.GRCh38 = paste0(position, "_", change))
+
+colnames(TransVar_results)[c(1, 5)] <- c("TransVar_input", "coordinatesgdna_cdna_protein")
+
+de_novo_events <- de_novo_events %>% 
+  select(-transcript) %>%
+  left_join(., TransVar_results %>% 
+              select(TransVar_input, genomic.position.GRCh38, coordinatesgdna_cdna_protein), 
+            by = "TransVar_input") %>% 
+  mutate(aa_change = str_extract(aminoacid_change, "[A-Z][0-9]{1,3}[A-Z]")) %>% 
+  s_names
+
+# de_novo_events %>%
+#   mutate(aa_2 = str_extract(coordinatesgdna_cdna_protein, "[A-Z][0-9]{1,3}[A-Z]$")) %>%
+#   select(aa_change, coordinatesgdna_cdna_protein, aa_2) %>% 
+#   filter(aa_change != aa_2)
+# no discordance 
+```
+For mutations caused by multiple variants, the mean among the variants is used. 
+```{r}
+iCalmR_unique_de_novo <- de_novo_events %>% 
+  pull(genomic.position.grch38)
+
+de_novo_per_pos <- de_novo_events %>% 
+  count(gene_name, genomic.position.grch38, aa_change, sort = TRUE)
+
+# CDS_SNVs %>% names
+
+de_novo_mut_rates <- CDS_SNVs %>% 
+  filter(genomic.position.grch38 %in% iCalmR_unique_de_novo) %>%
+  distinct(gene_name, genomic.position.grch38, aa_change, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv, mutation_type) %>% 
+  left_join(de_novo_per_pos) %>%
+  mutate(
+    gene_name = factor(gene_name, levels = cam_genes))
+  
+return_order <- function(selected_gene) {
+  de_novo_per_missense <- de_novo_events %>% 
+    filter(gene_name == selected_gene) %>% 
+    count(aa_change, sort = TRUE) 
+  
+  mut_rate_per_missense <- de_novo_mut_rates %>% 
+    filter(gene_name == selected_gene) %>% 
+    group_by(aa_change) %>% 
+    reframe(mean_carlson = mean(erv_rel_rate))
+  
+  order <- left_join(
+    de_novo_per_missense,
+    mut_rate_per_missense) %>%
+    arrange(-n, -mean_carlson) %>% 
+    pull(aa_change) 
+}
+
+### Mutation rates and counts
+plot_counts <- function(selected_gene) {
+  order <- return_order(selected_gene)
+  
+  de_novo_events %>%
+    mutate(gene_name_all = factor(gene_name, levels = cam_genes)) %>% 
+    filter(gene_name == selected_gene) %>% 
+    mutate(mutation = factor(aa_change, levels = order)) %>% 
+    ggplot(aes(x = mutation, fill = gene_name_all)) +
+    geom_bar(stat = "count") +
+    theme(axis.text.x = element_text(size = 8),
+          axis.text.y = element_text(size = 10),
+          axis.title.y = element_text(size = 11),
+          axis.ticks.y = element_blank(),
+          plot.title = element_text(face = "italic"),
+          legend.position = "none"
+          ) + 
+    scale_fill_manual(values = selected_colors$gene_name) +
+    scale_y_continuous(limits = c(0, 12), 
+                       breaks =  seq(0, 12, 2)) +
+    labs(x = "",
+         y = bquote(
+           "Carriers (" * italic("de novo") * ")"
+         ),
+         title = selected_gene)
+}
+
+plot_scaled_rate_bethune <- function(selected_gene) {
+  order <- return_order(selected_gene)
+  
+  de_novo_mut_rates %>%
+    filter(gene_name == selected_gene) %>% 
+    mutate(mutation = factor(aa_change, levels = order)) %>%
+    group_by(mutation) %>%
+    reframe(scaled_rate_bethune  = mean(scaled_rate_bethune)) %>%
+    ggplot(aes(x = mutation, y = 1, fill = scaled_rate_bethune)) +
+    geom_tile(color = "white") +
+    theme(axis.text.x = element_text(size = 8),
+          axis.title.y = element_text(size = 11),
+          axis.ticks.y = element_blank(),
+          axis.text.y = element_blank()
+    ) +
+    scale_fill_gradient(
+      limits = c(icam_ranges$min_scaled_rate_bethune, 
+                 icam_ranges$max_scaled_rate_bethune),
+      # low = "#F7FBFF", high = "#B2182B",
+      # low = "#F7FBFF", high = "#08306B",
+      low = "#F7FBFF", high = "#08519C",
+      # low = "#DEEBF7", high = "#08519C",
+      labels = scales::label_scientific()
+    ) +
+    labs(
+      y = "Mutation rate",
+      # y = "Bethune\nmodel",
+      x = "",
+      fill = "Bethune model")
+}
+
+plot_scaled_rate_oroperv <- function(selected_gene) {
+  order <- return_order(selected_gene)
+  
+  de_novo_mut_rates %>%
+    filter(gene_name == selected_gene) %>% 
+    mutate(mutation = factor(aa_change, levels = order)) %>%
+    group_by(mutation) %>%
+    reframe(scaled_rate_oroperv = mean(scaled_rate_oroperv)) %>%
+    ggplot(aes(x = mutation, y = 1, fill = scaled_rate_oroperv)) +
+    geom_tile(color = "white") +
+    theme(axis.text.x = element_text(size = 8),
+          axis.title.y = element_text(size = 11),
+          axis.ticks.y = element_blank(),
+          axis.text.y = element_blank()
+    ) +
+    scale_fill_gradient(
+      limits = c(icam_ranges$min_scaled_rate_oroperv, 
+                 icam_ranges$max_scaled_rate_oroperv),
+      low = "#FFF5F0", high = "#B2182B",
+      labels = scales::label_scientific()
+      ) +
+    labs(
+      y = "Mutation rate",
+      # y = "Oroperv\nmodel",
+      x = "",
+      fill = "Oroperv model")
+}
+
+plot_erv <- function(selected_gene) {
+  
+  order <- return_order(selected_gene)
+  
+  de_novo_mut_rates %>%
+    filter(gene_name == selected_gene) %>% 
+    mutate(mutation = factor(aa_change, levels = order)) %>%
+    group_by(mutation) %>%
+    reframe(erv_rel_rate = mean(erv_rel_rate)) %>%
+    ggplot(aes(x = mutation, y = 1, fill = erv_rel_rate)) +
+    geom_tile(color = "white") +
+    theme(axis.text.x = element_text(size = 8),
+          axis.title.y = element_text(size = 11),
+          axis.ticks.y = element_blank(),
+          axis.text.y = element_blank()
+    ) +
+    scale_fill_gradient(
+      limits = c(icam_ranges$min_erv, 
+                 icam_ranges$max_erv),
+      # low = "#F7FBFF", high = "#B2182B",
+      low = "#FFFFFF", high = "#000000",
+      labels = scales::label_scientific()) +
+    labs(
+      y = "Mutation rate",
+      # y = "Carlson\nmodel",
+      x = "",
+      fill = "Carlson model") 
+}
+
+icam_ranges <- de_novo_mut_rates %>% 
+  reframe(
+    max_erv = max(erv_rel_rate),
+    min_erv = min(erv_rel_rate),
+    min_scaled_rate_bethune = min(scaled_rate_bethune),
+    max_scaled_rate_bethune = max(scaled_rate_bethune),
+    min_scaled_rate_oroperv = min(scaled_rate_oroperv),
+    max_scaled_rate_oroperv = max(scaled_rate_oroperv),
+  )
+
+p1 <- plot_counts("CALM1") + 
+  theme(plot.margin = margin(0, 5, 0, 1)) 
+p2 <- plot_erv("CALM1") + 
+  theme(plot.margin = margin(5, 5, 0, 1))
+p3 <- plot_scaled_rate_bethune("CALM1") + 
+  theme(plot.margin = margin(5, 5, 0, 1))
+p4 <- plot_scaled_rate_oroperv("CALM1") +
+  theme(plot.margin = margin(5, 5, 0, 1))
+p_calm1 <- (p1 / p2 / p3 / p4) + 
+  plot_layout(heights = c(5, 2, 2, 2), axes = "collect")
+
+p1 <- plot_counts("CALM2") + ylab("") + 
+  theme(axis.text.y = element_blank(),
+        axis.title.y = element_blank(),
+        plot.margin = margin(0, 5, 0, 1))
+p2 <- plot_erv("CALM2") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p3 <- plot_scaled_rate_bethune("CALM2") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p4 <- plot_scaled_rate_oroperv("CALM2") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p_calm2 <- (p1 / p2 / p3 / p4) + 
+  plot_layout(heights = c(5, 2, 2, 2), axes = "collect")
+
+p1 <- plot_counts("CALM3") + ylab("") + 
+  theme(axis.text.y = element_blank(),
+        axis.title.y = element_blank(),
+        plot.margin = margin(0, 5, 0, 1))
+p2 <- plot_erv("CALM3") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p3 <- plot_scaled_rate_bethune("CALM3") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p4 <- plot_scaled_rate_oroperv("CALM3") + ylab("") + 
+  theme(axis.title.y = element_blank(),
+        plot.margin = margin(5, 5, 0, 1))
+p_calm3 <- (p1 / p2 / p3 / p4) + 
+  plot_layout(heights = c(5, 2, 2, 2), axes = "collect")
+
+pcomb <- (p_calm1 | p_calm2 | p_calm3) 
+```
+
+```{r Mutation rates and counts h8_w10, fig.width = 10, fig.height = 8, out.width = "100%", eval = FALSE}
+pcomb + 
+  plot_layout(axes = "collect",
+              guides = "collect",
+              width = c(12, 22, 10)) &
+  theme(legend.key.height = unit(0.3, "cm"))
+```
+
+```{r Mutation rates and counts h6_w10, fig.width = 10, fig.height = 6, out.width = "100%", eval = FALSE}
+pcomb + 
+  plot_layout(axes = "collect",
+              guides = "collect",
+              width = c(12, 22, 10)) &
+  theme(legend.key.height = unit(0.3, "cm"))
+```
+
+
+```{r Mutation rates and counts h5_w10, fig.width = 10, fig.height = 5, out.width = "100%"}
+pcomb + 
+  plot_layout(axes = "collect",
+              guides = "collect",
+              width = c(12, 22, 10)) &
+  theme(legend.key.height = unit(0.3, "cm"))
+```
+<br><br>
+
+
+```{r Mutation rates and counts h5_w14, fig.width = 14, fig.height = 5, out.width = "100%"}
+pcomb + 
+  plot_layout(axes = "collect",
+              guides = "collect",
+              width = c(12, 22, 10)) &
+  theme(legend.key.height = unit(0.3, "cm"),
+        axis.text.x = element_text(size = 12),
+        axis.title.y = element_text(size = 14),
+        legend.text = element_text(size = 12),
+        legend.title = element_text(size = 14))
+```
+<br><br>
+
+##### Fold change among N98S and remaining
+```{r Fold change among N98S and remaining, fig.width = 10, fig.height = 6, out.width = "100%"}
+N98S_rates <- de_novo_mut_rates %>% 
+  filter(aa_change == "N98S") %>% 
+  pivot_longer(cols = erv_rel_rate:scaled_rate_oroperv,
+               names_to = "model", values_to = "rate") %>%
+  group_by(model) %>%
+  reframe(max_rate = max(rate),
+          median_rate = median(rate),
+          min_rate = min(rate))
+
+remain_rates <- de_novo_mut_rates %>% 
+  filter(aa_change != "N98S") %>% 
+  pivot_longer(cols = erv_rel_rate:scaled_rate_oroperv,
+               names_to = "model", values_to = "rate") %>%
+  group_by(model) %>%
+  reframe(max_rate = max(rate),
+          median_rate = median(rate),
+          min_rate = min(rate))
+
+combined_rates <- full_join(
+  N98S_rates, 
+  remain_rates, 
+  by = "model", 
+  suffix = c("_N98S", "_remain")
+)
+
+combined_rates %>% 
+  mutate(
+    fc_of_min = min_rate_N98S/min_rate_remain,
+    fc_of_median = median_rate_N98S/median_rate_remain,
+    fc_of_max = max_rate_N98S/max_rate_remain
+) %>% 
+  select(model, contains("fc")) %>% 
+  s_table()
+```
+<br><br>
+
 
 #### Mutation rates among EF-loops
-```{r Mutation rates among EF-loops, fig.width = 6, fig.height = 6, out.width = "80%"}
+```{r Mutation rates among EF-loops, fig.width = 8, fig.height = 4, out.width = "100%"}
 EF1 <- c(21:32)
 EF2 <- c(57:68)
 EF3 <- c(94:105)
@@ -1520,20 +1949,27 @@ CDS_SNVs <- CDS_SNVs %>%
 
 CDS_SNVs %>% 
   filter(str_detect(consequence, "missense_variant")) %>% 
-  ggplot(aes(x = structure, y = erv_rel_rate , color = structure)) + 
+  pivot_longer(cols = c(scaled_rate_bethune, scaled_rate_oroperv, erv_rel_rate),
+               names_to = "model", 
+               values_to = "rate") %>% 
+  ggplot(aes(x = structure, y = rate, color = structure)) + 
   geom_boxplot(outlier.shape = NA) + 
-  geom_point(alpha = 0.5, position = position_jitterdodge(dodge.width = 0.80)) +
-  scale_y_continuous(trans = "log10") +
-  labs(y = "Frequency", 
+  geom_point(alpha = 0.25, position = position_jitterdodge(dodge.width = 0.80)) +
+  facet_wrap(~model, scales = "free_y") + 
+  scale_y_continuous(trans = "log10",
+                     labels = scales::label_scientific()) +
+  labs(y = "Mutation rate", 
        x = "Structure",
        color = "Structure")
 
-CDS_SNVs %>% 
-  filter(str_detect(consequence, "missense_variant")) %>% 
-  group_by(structure, gene_name) %>% 
-  slice_max(erv_rel_rate, n = 1) %>% 
-  arrange(structure, gene_name) %>%
-  select(gene_name, mutation_type, cpg_status, aa_change)
+# CDS_SNVs %>% 
+#   filter(str_detect(consequence, "missense_variant")) %>% 
+#   group_by(structure, gene_name) %>% 
+#   slice_max(erv_rel_rate, n = 1) %>% 
+#   arrange(structure, gene_name) %>%
+#   select(gene_name, mutation_type, cpg_status, aa_change)
+
+
 #fixme: include all models. Consider sum of mutation rates for model A and B. 
 ```
 <br><br>
