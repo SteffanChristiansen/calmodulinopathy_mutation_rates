@@ -34,7 +34,13 @@ selected_colors <- list(
     CALM3 = "#7570B3"),
   cpg_status = c(
     yes = "darkred", 
-    no = "black")
+    no = "black"),
+   domain = c(
+    EF1 = "#FCBBA1", 
+    EF2 = "#FC9272", 
+    EF3 = "#FB6A4A", 
+    EF4 = "#CB181D",
+     "Remaining residues" = "#67000D")
   )
 
 selected_theme <- theme(
@@ -197,6 +203,7 @@ plot_lollipots <- function(selected_gene) {
             ranges = GRanges("chr", IRanges(c(0), width = 175)), # range of viz
             cex = 0.7, 
             ylab = "Count",
+            # xlab = "Protein position",
             # lollipop_style_switch_limit=2,
             xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
             yaxis = seq(1, 11, by = 2)
@@ -207,7 +214,7 @@ plot_lollipots("CALM1")
 plot_lollipots("CALM2")
 plot_lollipots("CALM3")
 ```
-Positions of EF hands according to Fig 6. in Halling paper: <br> 
+Positions of **EF loops** according to Fig 6. in Halling paper: <br> 
   
   * EF1: 20-31
   * EF2: 56-67
@@ -296,14 +303,14 @@ EF4 <- c(130:141)
 EF_vec <- c(EF1, EF2, EF3, EF4)
 
 cons_scores_tidy <- cons_scores_tidy %>% 
-  mutate(structure = 
+  mutate(domain = 
            if_else(pos %in% EF1, "EF1", 
                    if_else(pos %in% EF2, "EF2",
                            if_else(pos %in% EF3, "EF3",
                                    if_else(pos %in% EF4, "EF4", "Remaining residues")))))
 
 # cons_scores_tidy %>% 
-#   count(structure) # expected counts
+#   count(domain) # expected counts
 ```
 <br>  
   
@@ -317,51 +324,58 @@ most_freq_per_pos <- cons_scores_tidy %>%
   ungroup
 
 ef_limits <- most_freq_per_pos %>% 
-  filter(structure != "Remaining residues") %>% 
-  group_by(structure) %>% 
+  filter(domain != "Remaining residues") %>% 
+  group_by(domain) %>% 
   reframe(limits = range(pos)) %>% 
   pull()
 
 most_freq_per_pos %>% 
   filter(pos %in% ef_limits) %>%
-  distinct(residue, pos, structure) %>% 
+  distinct(residue, pos, domain) %>% 
   s_table()
 ```
 The boundaries of the loops are shown above. As expeced, the most frequent residues at position 1 and 12 are D and E, respectively, for each of the four loops. 
 
-```{r Most frequent residue within EF acid loops, fig.width = 6, fig.height = 4, out.width = "80%"}
+```{r Most frequent residue within EF acid loops, fig.width = 5, fig.height = 4, out.width = "100%"}
 most_freq_per_pos %>% 
-  ggplot(aes(x = structure, y = frequency, color = structure)) + 
+  ggplot(aes(x = domain, y = frequency, color = domain)) + 
   geom_boxplot(outlier.shape = NA) + 
   geom_point(alpha = 0.5, position = position_jitterdodge(dodge.width = 0.80)) +
+  theme(plot.title = element_text(hjust = 0.5),
+                  axis.text.x = element_text(angle = 45,
+                                             margin = margin(4, 0, 0, 0),
+                                             hjust = 1)) + 
   scale_y_continuous(limits = c(0,1)) + 
+  scale_color_manual(values = selected_colors$domain) + 
   labs(y = "Frequency", 
-       x = "Structure",
-       color = "Structure")
-
+       x = "Domain",
+       color = "Domain")
 
 most_freq_per_pos <- most_freq_per_pos %>%
   mutate(
     icalm_mutated = if_else(pos %in% icalmv2_updated$pos,
                             "Yes",
                             "No"))
-
 most_freq_per_pos %>%
-  ggplot(aes(x = structure, y = frequency)) +
+  ggplot(aes(x = domain, y = frequency)) +
   geom_boxplot(outlier.shape = NA) +
   geom_point(aes(color = icalm_mutated),
              alpha = 0.5,
              position = position_jitterdodge(dodge.width = 0.80)) +
-  scale_y_continuous(limits = c(0,1)) +
-  labs(y = "Frequency",
-       x = "Structure",
+ theme(plot.title = element_text(hjust = 0.5),
+                  axis.text.x = element_text(angle = 45,
+                                             margin = margin(4, 0, 0, 0),
+                                             hjust = 1)) +   
+  scale_y_continuous(limits = c(0,1)) + 
+  labs(y = "Frequency ",
+       x = "Domain",
        color = "Missense observed in ICalmR")
 
 most_freq_per_pos_EF <- most_freq_per_pos %>% 
-  filter(structure != "Remaining residues")
+  filter(domain != "Remaining residues")
 
-# kruskal.test(frequency ~ structure, data = most_freq_per_pos)
-kruskal.test(frequency ~ structure, data = most_freq_per_pos_EF)
+# kruskal.test(frequency ~ domain, data = most_freq_per_pos)
+kruskal.test(frequency ~ domain, data = most_freq_per_pos_EF) # Non-normal data
 ```
 Notice: <br> 
   
