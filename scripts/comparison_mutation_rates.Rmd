@@ -13,7 +13,7 @@ title <- "comparison_mutation_rates"
 # packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr")
 
 packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", 
-              "knitr", "Biostrings", "GenomicRanges"
+              "knitr", "Biostrings", "GenomicRanges", "broom"
               # , 
               # "ggrepel", "trackViewer"
               )
@@ -48,7 +48,8 @@ besenbacher_unpub_path <- here(public_wes_wgs_dir, "besenbacher_unpublished", "C
 # global options
 opts_knit$set(root.dir = root_path)
 opts_chunk$set(message = FALSE,
-               dpi = 1200,
+               dpi = 300,
+               # dpi = 1200,
                dev = "jpeg",
                # dev = "svg",
                fig.width = 6,
@@ -69,7 +70,25 @@ selected_colors <- list(
     CALM3 = "#7570B3"),
   cpg_status = c(
     yes = "darkred", 
-    no = "black")
+    no = "black"),
+  # structure = c(
+  #   EF1 = "#E5F5E0",
+  #   EF2 = "#A1D99B",
+  #   EF3 = "#74C476",
+  #   EF4 = "#238B45",
+  #   "Remaining residues" = "#BDBDBD"),
+  # structure = c(
+  #   EF1 = "#F0F0F0", 
+  #   EF2 = "#BDBDBD", 
+  #   EF3 = "#969696", 
+  #   EF4 = "#252525",
+  #    "Remaining residues" = "#74C476"),
+  domain = c(
+    EF1 = "#FCBBA1", 
+    EF2 = "#FC9272", 
+    EF3 = "#FB6A4A", 
+    EF4 = "#CB181D",
+     "Remaining residues" = "#67000D")
   )
 
 selected_theme <- theme(
@@ -983,9 +1002,9 @@ mut_rate_among_AAT_kmers <- bind_rows(
     by = c("value" = "central_13_mer")
   )
 ) 
-mut_rate_among_AAT_kmers %>% 
-  na.omit(scaled_rate) %>% 
-  count(value)
+# mut_rate_among_AAT_kmers %>% 
+#   na.omit(scaled_rate) %>% 
+#   count(value)
 
 # mut_rate_among_AAT_kmers %>% count(dot_alpha)
 kmer_levels <- c("Central 3mer", "Central 5mer", "Central 7mer", 
@@ -1018,12 +1037,15 @@ mut_rate_among_AAT_kmers <- mut_rate_among_AAT_kmers %>%
   )
 
 p1 <- mut_rate_among_AAT_kmers %>% 
+  mutate(name = factor(name, levels = rev(kmer_levels))) %>% 
   ggplot(aes(x = value, y = scaled_rate, color = gene_name)) + 
-  geom_violin(draw_quantiles = c(0.25, 0.5, 0.75), drop = TRUE) +
+  geom_violin(draw_quantiles = c(0.5), drop = TRUE) +
   geom_point(
     aes(size = dot_size,
         alpha = dot_alpha),
     position = position_jitterdodge(dodge.width = 1)) +
+  selected_theme +
+  theme(legend.text = element_text(face = "italic")) +
   facet_wrap(~name, scales = "free_x", ncol = 5) + 
   scale_color_manual(values = selected_colors$gene_name) +
   scale_y_continuous(
@@ -1033,17 +1055,45 @@ p1 <- mut_rate_among_AAT_kmers %>%
   scale_alpha_continuous(range = c(0.01, 1)) + 
   labs(x = "", 
        y = "Mutation rate (Oroperv model)",
-       color = "Gene name")
+       color = "Gene name") +
+  guides(
+    size = "none",
+    alpha = "none"
+  )
 ```
-
 
 ```{r N98S neighbours (2nd) w10 h6, fig.width = 10, fig.height = 6, out.width = "80%"}
 p1
 ```
+<br>
 
-<br><br>
-  
-  
+number of data points per category:
+```{r}
+t1 <- mut_rate_among_AAT_kmers %>% 
+  count(name, sort = TRUE) 
+
+t1 %>% 
+  s_table()
+```
+Total data points: `r sum(t1$n)`<br>
+
+The corresponding ANOVA p-values are extremely small:
+```{r}
+mut_rate_among_AAT_kmers %>% 
+  group_by(name) %>% 
+  nest() %>%
+  mutate(
+    anova = map(data, ~ aov(scaled_rate ~ gene_name, data = .x)),
+    results = map(anova, tidy)
+  ) %>%
+  select(name, results) %>%
+  unnest(results) %>% 
+  filter(term == "gene_name") %>% 
+  s_table()
+```
+P-values will be reported as p < 2.2 × 10^-16.
+
+<br>
 ##### Oroperv mutation rates of all positions
 ```{r Oroperv mutation rates of all positions, fig.width = 10, fig.height = 6, out.width = "100%", eval = FALSE}
 read_thirteen_mer_simple <- function(fn) {
@@ -1167,8 +1217,6 @@ mutation_rates_all <- left_join(
 
 #### Distribution of mutation rates
 ```{r Distribution of mutation rates, fig.width = 10, fig.height = 6, out.width = "100%"}
-
-
 plot_violin <- function(model) {
   
   mutation_rates_all %>% 
@@ -1524,7 +1572,7 @@ t1 %>%
 
 
 #### Confirmed transmission patterns
-**Just to clarify, “NA” for an isolated, genetically tested case refers to the unavailability of one or both parents to screening, making it impossible to define whether the variant  is de novo.  Family members who suddenly died before genotyping are assumed to have inherited the same CALM variant found in the proband.** 
+*Just to clarify, “NA” for an isolated, genetically tested case refers to the unavailability of one or both parents to screening, making it impossible to define whether the variant  is de novo.  Family members who suddenly died before genotyping are assumed to have inherited the same CALM variant found in the proband.*
 
 ```{r Confirmed transmission patterns, fig.width = 10, fig.height = 6, out.width = "100%"}
 inheritance_df <- readxl::read_xlsx(here(variants_path, "icalmr_v2_inheritance.xlsx")) %>%
@@ -1547,6 +1595,7 @@ Notice: <br>
   
   * 64 de novo as expected. `r nrow(distinct_de_novo_mut)` different missense *mutations*. `r nrow(distinct_de_novo_var)` different missense *variants* 
 <br>
+
   
 ##### Parental mosaicism
 9 possible germline mosaicisms (only 4 stated in original paper EHJ paper). 
@@ -1565,9 +1614,8 @@ However, possible that they represent four events! Notice that the D130G mutatio
 G114W mosaic family described in [Brohus 2021 2b](https://academic.oup.com/europace/article/23/3/441/5983835?login=true)
 
 
-#### Predicted mutation rates of de novo variant carriers
+#### Predicted mutation rates of *de novo* variant carriers
 ```{r Predicted mutation rates of de novo variant carriers, fig.width = 10, fig.height = 6, out.width = "100%"}
-
 de_novo_events <- bind_rows(
   inheritance_df %>%
     filter(variant_transmission == "de novo mut"),
@@ -1592,6 +1640,14 @@ de_novo_events <- de_novo_events %>%
                          if_else(gene_name == "CALM2", "ENST00000272298",
                                  if_else(gene_name == "CALM3", "ENST00000291295", "no match"))),
          TransVar_input = paste0(transcript, ":", nucleotide_change))
+```
+
+```{r}
+de_novo_per_gene <- de_novo_events %>% 
+  count(gene_name, name = "total_per_gene") 
+
+de_novo_per_gene %>% 
+  s_table
 ```
 
 ```{r, eval = FALSE}
@@ -1869,17 +1925,21 @@ pcomb +
 ```
 
 
-```{r Mutation rates and counts h5_w10, fig.width = 10, fig.height = 5, out.width = "100%"}
+```{r Mutation rates and counts h7_w12, fig.width = 12, fig.height = 7, out.width = "100%"}
 pcomb + 
   plot_layout(axes = "collect",
               guides = "collect",
               width = c(12, 22, 10)) &
-  theme(legend.key.height = unit(0.3, "cm"))
+  theme(legend.key.height = unit(0.3, "cm"),
+        axis.text.x = element_text(size = 12),
+        axis.title.y = element_text(size = 14),
+        legend.text = element_text(size = 12),
+        legend.title = element_text(size = 14))
 ```
 <br><br>
 
 
-```{r Mutation rates and counts h5_w14, fig.width = 14, fig.height = 5, out.width = "100%"}
+```{r Mutation rates and counts h5_w14 ESC, fig.width = 14, fig.height = 5, out.width = "100%"}
 pcomb + 
   plot_layout(axes = "collect",
               guides = "collect",
@@ -1894,6 +1954,7 @@ pcomb +
 
 ##### Fold change among N98S and remaining
 ```{r Fold change among N98S and remaining, fig.width = 10, fig.height = 6, out.width = "100%"}
+
 N98S_rates <- de_novo_mut_rates %>% 
   filter(aa_change == "N98S") %>% 
   pivot_longer(cols = erv_rel_rate:scaled_rate_oroperv,
@@ -1930,7 +1991,6 @@ combined_rates %>%
 ```
 <br><br>
 
-
 #### Mutation rates among EF-loops
 ```{r Mutation rates among EF-loops, fig.width = 8, fig.height = 4, out.width = "100%"}
 EF1 <- c(21:32)
@@ -1940,38 +2000,75 @@ EF4 <- c(130:141)
 EF_vec <- c(EF1, EF2, EF3, EF4)
 
 CDS_SNVs <- CDS_SNVs %>% 
-  mutate(structure = 
+  mutate(domain = 
            if_else(protein_position %in% EF1, "EF1", 
                    if_else(protein_position %in% EF2, "EF2",
                            if_else(protein_position %in% EF3, "EF3",
                                    if_else(protein_position %in% EF4, "EF4", "Remaining residues")))))
 
-CDS_SNVs %>% 
+CDS_long <- CDS_SNVs %>% 
   filter(str_detect(consequence, "missense_variant")) %>% 
   pivot_longer(cols = c(scaled_rate_bethune, scaled_rate_oroperv, erv_rel_rate),
                names_to = "model", 
-               values_to = "rate") %>% 
-  ggplot(aes(x = structure, y = rate, color = structure)) + 
+               values_to = "rate") %>%
+  mutate(model = str_replace_all(model, c("erv_rel_rate" = "Carlson model",
+                                          "scaled_rate_bethune" = "Bethune model",
+                                          "scaled_rate_oroperv" = "Oroperv model")),
+         model = factor(model, levels = c("Carlson model", "Bethune model", "Oroperv model")))  
+  
+CDS_long %>% 
+  ggplot(aes(x = domain, y = rate, color = domain)) + 
   geom_boxplot(outlier.shape = NA) + 
   geom_point(alpha = 0.25, position = position_jitterdodge(dodge.width = 0.80)) +
-  facet_wrap(~model, scales = "free_y") + 
+  facet_wrap(~model + gene_name, scales = "free_y") + 
   scale_y_continuous(trans = "log10",
                      labels = scales::label_scientific()) +
   labs(y = "Mutation rate", 
-       x = "Structure",
-       color = "Structure")
+       x = "Domain",
+       color = "Domain")
 
-# CDS_SNVs %>% 
-#   filter(str_detect(consequence, "missense_variant")) %>% 
-#   group_by(structure, gene_name) %>% 
-#   slice_max(erv_rel_rate, n = 1) %>% 
-#   arrange(structure, gene_name) %>%
+# CDS_SNVs %>%
+#   filter(str_detect(consequence, "missense_variant")) %>%
+#   group_by(domain, gene_name) %>%
+#   slice_max(erv_rel_rate, n = 1) %>%
+#   arrange(domain, gene_name) %>%
 #   select(gene_name, mutation_type, cpg_status, aa_change)
-
-
-#fixme: include all models. Consider sum of mutation rates for model A and B. 
 ```
-<br><br>
+
+```{r Mutation rates among EF-loops 2, fig.width = 8, fig.height = 3, out.width = "100%"}
+CDS_long %>% 
+  ggplot(aes(x = gene_name, y = rate, fill = domain)) + 
+  geom_violin(draw_quantiles = 0.5, position = "dodge")  +
+  facet_wrap(~model, scales = "free_y") + 
+  # selected_theme + 
+  theme(axis.text.x = element_text(face = "italic", angle = 0, hjust = 0.5)) +
+  scale_y_continuous(trans = "log10",
+                     labels = scales::label_scientific()) +
+  scale_fill_manual(values = selected_colors$domain) +
+  labs(y = "Mutation rate", 
+       x = "",
+       fill = "Domain")
+```
+<br>
+
+##### ANOVA among domains
+```{r}
+CDS_long %>% 
+  group_by(gene_name, model) %>%
+  nest() %>%
+  mutate(
+    anova = map(data, ~ aov(rate ~ domain, data = .x)),
+    results = map(anova, tidy)
+  ) %>%
+  select(gene_name, model, results) %>%
+  unnest(results) %>% 
+  filter(term == "domain") %>% 
+  arrange(model, gene_name) %>% 
+  s_table()
+```
+<br>
+
+
 
 
 #### Unresolved questions
