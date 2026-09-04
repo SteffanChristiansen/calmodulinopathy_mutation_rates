@@ -146,7 +146,6 @@ cons_scores_tidy %>%
             linetype = 1) +
   scale_x_continuous(labels = EF_vec, breaks = EF_vec) + 
   facet_wrap(~structure, ncol = 1, scales = "free_x") + 
-  scale_fill_gradient(low = "white", high = "#084594")
 
 
 
@@ -633,31 +632,110 @@ chi_nested %>%
 
 
 
-# N98S 2026.08.05 ---------------------------------------------------------
-mut_rate_among_AAT_kmers %>% 
-  group_by(name, value) %>% 
-  reframe(median_rate = median(scaled_rate),
-          n = n())
-
-# A ANOVA P-VALUES 
-# FC between groups
 
 
 
+# 2026.09.04 --------------------------------------------------------------
+CDS_long |> 
+  filter(str_detect(domain, "EF")) |>
+  group_by(gene_name, domain, model) |> 
+  reframe(sum_mut_rate = sum(rate))
 
-   # p < 2.2 × 10^-16
+# 
+# pairwise <- df %>%
+#   group_by(gene, model) %>%
+#   {
+#     expand_grid(
+#       region_1 = unique(.$region),
+#       region_2 = unique(.$region)
+#     ) %>%
+#       left_join(select(., region, value_1 = value),
+#                 by = c("region_1" = "region")) %>%
+#       left_join(select(., region, value_2 = value),
+#                 by = c("region_2" = "region"))
+#   } %>%
+#   filter(region_1 < region_2) %>%
+#   mutate(
+#     relative_difference = (value_1 - value_2) / value_2 * 100
+#   )
+
+# Fixme
+# Table with de novo per EF
+# Heatmap
 
 
+t1 <- CDS_SNVs %>%
+  filter(aa_change == "N98S") %>% 
+  arrange(gene_name) %>% 
+  select(gene_name, thirteen_mer, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv)
+
+# colnames(t1) <- c("Gene", "Sequence", "Carlson model", "Bethune model", "Oroperv model" )
 
 
+selected_aa_change = "N98S"
+selected_model = "erv_rel_rate"
+
+plot_rate <- function(selected_model, selected_aa_change) {
+  CDS_SNVs |> 
+    filter(aa_change == selected_aa_change) |> 
+    select(gene_name, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv) |> 
+    pivot_longer(cols = -gene_name, names_to = "model") |> 
+    mutate(gene_name = factor(gene_name, levels = rev(cam_genes))) |> 
+    filter(model == selected_model) |> 
+    mutate(model = str_replace_all(model, c("erv_rel_rate" = "Carlson model",
+                                            "scaled_rate_bethune" = "Bethune model",
+                                            "scaled_rate_oroperv" = "Oroperv model")),
+           model = factor(model, levels = c("Carlson model", "Bethune model", "Oroperv model"))) |> 
+    ggplot(aes(x = model, y = gene_name)) +
+    geom_tile(
+      aes(fill = value),
+      colour = "white",
+      linewidth = 0
+    ) +
+    geom_text(
+      aes(label = scales::label_scientific(
+        digits = 2, accuracy = 0.1)(value)),
+      size = 5, color = "black"
+    ) + 
+    theme_minimal() +
+    theme(axis.text.x = element_text(size = 14),
+          axis.text.y = element_text(size = 14, face = "italic"),
+          axis.title.x = element_text(size = 16),
+          axis.title.y = element_text(size = 16)) +
+    theme(legend.position = "bottom") +
+    labs(x = "", y = "")
+}
+
+p1 <- plot_rate("erv_rel_rate", "N98S") + scale_fill_gradient(low = "#DEEBF7", high = "#2171B5")
+p2 <- plot_rate("scaled_rate_bethune", "N98S") + scale_fill_gradient(low = "#EFEDF5", high = "#6A51A3")
+p3 <- plot_rate("scaled_rate_oroperv", "N98S") + scale_fill_gradient(low = "#FEE0D2", high = "#A50F15")
+p1 + p2 + p3 + plot_layout(ncol = 3, axes = "collect") 
+# p1 + p2 + p3 + plot_layout(ncol = 3, axes = "collect", guides = "collect") 
+# & 
+#   theme(legend.position = "none")
 
 
+# 
+# RColorBrewer::brewer.pal(n = 10, "Blues")
+# RColorBrewer::brewer.pal(n = 10, "Reds")
+# RColorBrewer::brewer.pal(n = 10, "Yellows")
 
 
+# +
+#   facet_wrap(~ model, nrow = 1) +
+#   scale_fill_gradient(
+#     low = "white",
+#     high = "steelblue",
+#     name = "Relative value"
+#   ) +
+#   coord_fixed() +
+#   theme_minimal(base_size = 12) +
+#   theme(
+#     panel.grid = element_blank(),
+#     strip.text = element_text(face = "bold"),
+#     axis.title = element_blank()
+#   )
 
-
-
-# 2026.08.26 --------------------------------------------------------------
 
 
 
