@@ -89,7 +89,7 @@ selected_colors <- list(
     EF3 = "#FB6A4A", 
     EF4 = "#CB181D",
      "Remaining residues" = "#67000D")
-  )
+)
 
 selected_theme <- theme(
   axis.text.y = element_text(size = 14),
@@ -1571,6 +1571,7 @@ t1 %>%
 <br><br>
 
 
+
 #### Confirmed transmission patterns
 *Just to clarify, “NA” for an isolated, genetically tested case refers to the unavailability of one or both parents to screening, making it impossible to define whether the variant  is de novo.  Family members who suddenly died before genotyping are assumed to have inherited the same CALM variant found in the proband.*
 
@@ -1992,7 +1993,7 @@ combined_rates %>%
 <br><br>
 
 #### Mutation rates among EF-loops
-```{r Mutation rates among EF-loops, fig.width = 8, fig.height = 4, out.width = "100%"}
+```{r Mutation rates among EF-loops, fig.width = 8, fig.height = 8, out.width = "100%"}
 EF1 <- c(21:32)
 EF2 <- c(57:68)
 EF3 <- c(94:105)
@@ -2049,7 +2050,7 @@ CDS_long %>%
        x = "",
        fill = "Domain")
 ```
-<br>
+
 
 ##### ANOVA among domains
 ```{r}
@@ -2067,6 +2068,44 @@ CDS_long %>%
   s_table()
 ```
 <br>
+
+<br>
+
+##### Sum of mutation rates among EF-loops
+```{r Sum of mutation rates among EF-loops, fig.width = 10, fig.height = 6, out.width = "100%"}
+CDS_long |> 
+  filter(str_detect(domain, "EF")) |>
+  group_by(gene_name, domain, model) |> 
+  reframe(sum_mut_rate = sum(rate)) |> 
+  ggplot(aes(x = gene_name, y = sum_mut_rate, fill = domain, group = domain)) + 
+  geom_bar(stat = "identity", position="dodge") +
+  facet_wrap(~model, scales = "free_y") + 
+  selected_theme +
+  theme(axis.text.x = element_text(face = "italic", angle = 0, hjust = 0.5)) +
+  scale_y_continuous(labels = scales::label_scientific()) +
+  scale_fill_manual(values = selected_colors$domain) +
+  labs(y = "Mutation rate", 
+       x = "",
+       fill = "Domain")
+
+# By EF HAND - remove later
+# CDS_long |> 
+#   filter(str_detect(domain, "EF")) |>
+#   group_by(gene_name, domain, model) |> 
+#   reframe(sum_mut_rate = sum(rate)) |> 
+#   ggplot(aes(x = domain, y = sum_mut_rate, fill = gene_name, group = gene_name)) + 
+#   # ggplot(aes(x = gene_name, y = sum_mut_rate, fill = domain, group = domain)) + 
+#   geom_bar(stat = "identity", position="dodge") +
+#   facet_wrap(~model, scales = "free_y") + 
+#   theme(axis.text.x = element_text(face = "italic", angle = 0, hjust = 0.5)) +
+#   scale_y_continuous(labels = scales::label_scientific()) +
+#   scale_fill_manual(values = selected_colors$gene_name) +
+#   labs(y = "Mutation rate", 
+#        x = "",
+#        fill = "Domain")
+```
+<br><br>
+
 
 
 
