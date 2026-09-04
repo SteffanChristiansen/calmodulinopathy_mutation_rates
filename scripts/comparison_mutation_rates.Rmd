@@ -9,7 +9,6 @@ output: html_document
 ### Global options and paths
 ```{r Global options and paths, echo = FALSE, message=FALSE}
 title <- "comparison_mutation_rates"
-
 # libraries
 # packages <- c("tidyverse", "patchwork", "kableExtra", "noecodedup", "here", "knitr")
 
