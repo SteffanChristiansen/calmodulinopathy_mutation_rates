@@ -82,7 +82,7 @@ Rendering of the report was started `r time` <br> Following packages
 were loaded: `r packages` <br><br>
 
 
-### Index mutation in Calmodulinopathy Regsitry
+### Index mutation in Calmodulinopathy Registry (remove later together with subsections)
 ```{r}
 cam_genes <- c("CALM1", "CALM2", "CALM3")
 icalmv2_updated <- readxl::read_xlsx(here(projects_path, "ukbb", "data", "calm_registry_2", "calm_reg_v2_pub.xlsx"),
@@ -173,7 +173,7 @@ icalmv2_uncounted %>%
 #### Option B
 
 ```{r Index mutation in Calmodulinopathy Regsitry Option B w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
-plot_lollipots <- function(selected_gene) {
+plot_lolliplots <- function(selected_gene) {
   # Data
   gene_counts <- icalmv2_uncounted %>% 
     filter(gene == selected_gene) %>% 
@@ -206,13 +206,13 @@ plot_lollipots <- function(selected_gene) {
             # xlab = "Protein position",
             # lollipop_style_switch_limit=2,
             xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
-            yaxis = seq(1, 11, by = 2)
+            yaxis = seq(1, 11, by = 2),
             # type = "pin"
             )
 }
-plot_lollipots("CALM1")
-plot_lollipots("CALM2")
-plot_lollipots("CALM3")
+plot_lolliplots("CALM1")
+plot_lolliplots("CALM2")
+plot_lolliplots("CALM3")
 ```
 Positions of **EF loops** according to Fig 6. in Halling paper: <br> 
   
@@ -275,6 +275,143 @@ icalmv2_uncounted %>%
 Ten mutations were observed in more than one gene.
 <br><br>
 
+### De novo mutations in Calmodulinopathy Registry
+```{r ### De novo mutations in Calmodulinopathy Registry, fig.width = 10, fig.height = 6, out.width = "100%"}
+cam_genes <- c("CALM1", "CALM2", "CALM3")
+inheritance_df <- readxl::read_xlsx(here(variants_path, "icalmr_v2_inheritance.xlsx")) %>%
+  s_names
+colnames(inheritance_df)[1] <- "gene_name"
+
+# inheritance_df %>% 
+#   count(pt_direct_genotyping, variant_transmission) %>% 
+#   s_table()
+
+# distinct_de_novo_mut <- inheritance_df %>% 
+#   filter(variant_transmission == "de novo mut") %>% 
+#   distinct(aminoacid_change, gene_name)
+# 
+# distinct_de_novo_var <- inheritance_df %>% 
+#   filter(variant_transmission == "de novo mut") %>% 
+#   distinct(aminoacid_change, gene_name, nucleotide_change )
+
+de_novo_events <- bind_rows(
+  inheritance_df %>%
+    filter(variant_transmission == "de novo mut"),
+  inheritance_df %>%
+    filter(pt_direct_genotyping == "tested" &
+             variant_transmission == "parental_mosaicism") %>%
+    distinct()
+) |> 
+  mutate(
+    pos = str_extract(aminoacid_change   , "[0-9]+") %>%
+      as.numeric(pos),
+    mutation = str_extract(aminoacid_change   , "[A-Z][0-9]+[A-Z]"),
+    mutation = factor(mutation, levels = order),
+    gene_name = factor(gene_name, levels = cam_genes)
+  )
+```
+
+##### Distinct de novo per gene
+```{r}
+t1 <- de_novo_events |> 
+  distinct(gene_name, nucleotide_change) |> 
+  count(gene_name, name = "n_distinct_DNA") 
+
+t2 <- de_novo_events |> 
+  distinct(gene_name, mutation) |> 
+  count(gene_name, name = "n_distinct_protein")
+
+full_join(t1, t2) |> 
+  s_table()
+```
+<br>
+
+##### Carriers of de novo per gene
+```{r}
+t1 <- de_novo_events |> 
+  count(gene_name, name = "total_per_gene")
+
+N98S_per_gene <- de_novo_events |> 
+  filter(mutation == "N98S") |> 
+  mutate(mutation = factor(mutation)) |> 
+  count(gene_name, name = "N98S_per_gene", .drop = FALSE)
+
+t1 |> 
+  left_join(N98S_per_gene) |> 
+  mutate(frac_N98S = N98S_per_gene/total_per_gene) |> 
+  s_table()
+
+de_novo_events |> 
+  count(gene_name, mutation) |> 
+  left_join(t1, by = "gene_name") |> 
+  mutate(frac = n/total_per_gene) |> 
+  scroll_table()
+```
+<br>
+
+#### Lolliplots
+```{r De novo among all genes w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
+plot_lolliplots <- function(selected_gene) {
+  # Data
+  gene_counts <- de_novo_events %>%
+    filter(gene_name == selected_gene) %>% 
+    count(pos, nucleotide_change, mutation) %>% 
+    arrange(pos)
+  
+  # Mutations
+  mis_mut <- gene_counts$pos
+  label_names <- paste0(gene_counts$mutation, "(", gene_counts$nucleotide_change, ")")
+  
+  sample.gr <- GRanges("chr", IRanges(mis_mut, width=1, names=label_names))
+  sample.gr$score <- gene_counts$n
+  sample.gr$color <- selected_colors$gene_name[selected_gene]
+  
+  # EF hands
+  features <- GRanges("chr", IRanges(c(21, 57, 94, 130), 
+                                     width=c(12, 12, 12, 12),
+                                     names=paste0("EF", 1:4)))
+  # features$fill <- c("black")
+  # features$fill <- c("#EDF8B1", "#7FCDBB", "#1D91C0", "#225EA8")
+  features$fill <- c("#F0F0F0", "#BDBDBD", "#969696", "#252525")
+  # "#FFFFFF" "" "#D9D9D9" "" "" "#737373" "#525252" " "#000000"
+  
+  y_max = unique(max(gene_counts$n))
+  
+  lolliplot(sample.gr, features, 
+            ranges = GRanges("chr", IRanges(c(0), width = 175)), # range of viz
+            cex = 0.7, 
+            ylab = "Count",
+            # xlab = "Protein position",
+            # lollipop_style_switch_limit=2,
+            xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
+            lollipop_style_switch_limit = 1,
+            yaxis = seq(1, 11, by = 2)
+            # yaxis = seq(1, y_max, by = 2)
+            # type = "pin"
+            )
+}
+plot_lolliplots("CALM1")
+plot_lolliplots("CALM2")
+plot_lolliplots("CALM3")
+```
+Positions of **EF loops** according to Fig 6. in Halling paper: <br> 
+  
+  * EF1: 20-31
+  * EF2: 56-67
+  * EF3: 93-104
+  * EF4: 129-140
+
+<br><br>
+
+Each EF loop starts with D and ends with E. 12 amino acids each. Notice that Halling excludes start M. N98S is called N97S. Hence, 1 should be added to each value.
+
+<br><br>
+
+
+
+<br><br>
+
+
 
 ### Halling scores
 Scores are available from supplementary material of [Halling et al. 2014](https://www.pnas.org/doi/10.1073/pnas.1600385113)
@@ -314,10 +451,10 @@ cons_scores_tidy <- cons_scores_tidy %>%
 ```
 <br>  
   
-#### Most frequent residue within EF acid loops
+#### EF acid loops
 CaM consist of four EF acid loops each constituted by 12 conserved amino acids. 
 ```{r , fig.width = 10, fig.height = 6, out.width = "100%"}
-# most frequent aa per position
+# most frequent aa per position (evolutionary conservation)
 most_freq_per_pos <- cons_scores_tidy %>% 
   group_by(pos) %>% 
   slice_max(frequency, n = 1) %>% 
@@ -334,9 +471,30 @@ most_freq_per_pos %>%
   distinct(residue, pos, domain) %>% 
   s_table()
 ```
-The boundaries of the loops are shown above. As expeced, the most frequent residues at position 1 and 12 are D and E, respectively, for each of the four loops. 
+The boundaries of the loops are shown above. As expected, the most distant residues are D and E, respectively, for each of the four loops. 
 
-```{r Most frequent residue within EF acid loops, fig.width = 5, fig.height = 4, out.width = "100%"}
+#### De novo per EF acid loop
+```{r}
+de_novo_event_per_domain <- left_join(
+  de_novo_events, 
+  cons_scores_tidy |> 
+    select(pos, domain) |> 
+    distinct(), 
+  by = "pos"
+)
+
+t1 <- de_novo_event_per_domain |> 
+  count(domain, gene_name, .drop = FALSE) |> 
+  pivot_wider(names_from = domain, values_from = n) 
+
+t1 |> 
+  s_table()
+```
+<br>
+
+
+#### Halling scores per domain
+```{r Halling scores per domain, fig.width = 5, fig.height = 4, out.width = "100%"}
 most_freq_per_pos %>% 
   ggplot(aes(x = domain, y = frequency, color = domain)) + 
   geom_boxplot(outlier.shape = NA) + 
@@ -382,32 +540,7 @@ Notice: <br>
   * 
   *
 
-
-```{r}
-inheritance_df <- readxl::read_xlsx(here(variants_path, "icalmr_v2_inheritance.xlsx")) %>%
-  s_names
-colnames(inheritance_df)[1] <- "gene_name"
-
-inheritance_df %>% 
-  count(pt_direct_genotyping, variant_transmission) %>% 
-  s_table()
-
-distinct_de_novo_mut <- inheritance_df %>% 
-  filter(variant_transmission == "de novo mut") %>% 
-  distinct(aminoacid_change, gene_name)
-
-distinct_de_novo_var <- inheritance_df %>% 
-  filter(variant_transmission == "de novo mut") %>% 
-  distinct(aminoacid_change, gene_name, nucleotide_change )
-```
-
-
-
 <br><br>
-
-<br><br>
-
-
 
 #### Unresolved questions
 List: <br> 

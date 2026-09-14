@@ -663,56 +663,9 @@ CDS_long |>
 # Table with de novo per EF
 # Heatmap
 
-
-t1 <- CDS_SNVs %>%
-  filter(aa_change == "N98S") %>% 
-  arrange(gene_name) %>% 
-  select(gene_name, thirteen_mer, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv)
-
-# colnames(t1) <- c("Gene", "Sequence", "Carlson model", "Bethune model", "Oroperv model" )
-
-
-selected_aa_change = "N98S"
-selected_model = "erv_rel_rate"
-
-plot_rate <- function(selected_model, selected_aa_change) {
-  CDS_SNVs |> 
-    filter(aa_change == selected_aa_change) |> 
-    select(gene_name, erv_rel_rate, scaled_rate_bethune, scaled_rate_oroperv) |> 
-    pivot_longer(cols = -gene_name, names_to = "model") |> 
-    mutate(gene_name = factor(gene_name, levels = rev(cam_genes))) |> 
-    filter(model == selected_model) |> 
-    mutate(model = str_replace_all(model, c("erv_rel_rate" = "Carlson model",
-                                            "scaled_rate_bethune" = "Bethune model",
-                                            "scaled_rate_oroperv" = "Oroperv model")),
-           model = factor(model, levels = c("Carlson model", "Bethune model", "Oroperv model"))) |> 
-    ggplot(aes(x = model, y = gene_name)) +
-    geom_tile(
-      aes(fill = value),
-      colour = "white",
-      linewidth = 0
-    ) +
-    geom_text(
-      aes(label = scales::label_scientific(
-        digits = 2, accuracy = 0.1)(value)),
-      size = 5, color = "black"
-    ) + 
-    theme_minimal() +
-    theme(axis.text.x = element_text(size = 14),
-          axis.text.y = element_text(size = 14, face = "italic"),
-          axis.title.x = element_text(size = 16),
-          axis.title.y = element_text(size = 16)) +
-    theme(legend.position = "bottom") +
-    labs(x = "", y = "")
-}
-
-p1 <- plot_rate("erv_rel_rate", "N98S") + scale_fill_gradient(low = "#DEEBF7", high = "#2171B5")
-p2 <- plot_rate("scaled_rate_bethune", "N98S") + scale_fill_gradient(low = "#EFEDF5", high = "#6A51A3")
-p3 <- plot_rate("scaled_rate_oroperv", "N98S") + scale_fill_gradient(low = "#FEE0D2", high = "#A50F15")
-p1 + p2 + p3 + plot_layout(ncol = 3, axes = "collect") 
 # p1 + p2 + p3 + plot_layout(ncol = 3, axes = "collect", guides = "collect") 
-# & 
-#   theme(legend.position = "none")
+&
+  theme(legend.position = "none")
 
 
 # 
@@ -739,3 +692,158 @@ p1 + p2 + p3 + plot_layout(ncol = 3, axes = "collect")
 
 
 
+# # HALLING SCORES FOR LC ---------------------------------------------------
+# library(tidyverse)
+# library(here)
+# root_path <- here()
+# projects_path <- str_remove(root_path, "/[A-z]+$")
+# 
+# cons_scores <- readxl::read_xlsx(here(projects_path, "ukbb","data", "conservation_scores", "pnas.1600385113.sd02_modified.xlsx"))
+# cons_scores_tidy <- cons_scores %>% 
+#   pivot_longer(-"residue", names_to = "position", values_to = "frequency") %>% 
+#   mutate(pos = as.numeric(position)+1) %>% 
+#   arrange(pos) %>% 
+#   select(-position) |> 
+#   mutate(res_pos = paste0(residue, pos))
+# 
+# lc_data <- tibble(
+#   res_pos = c("D96", "N98", "D130", "D132", "E141", "F142"),
+#   QTc = c(606, 475, 620, 553, 589, 567),
+#   sd = c(104, 66, 74, 81, 90, 42)
+# )
+# 
+# joined <- cons_scores_tidy |> 
+#   right_join(lc_data) |> 
+#   mutate(QTc_lower = QTc - sd,
+#          QTc_upper = QTc + sd)
+# 
+# joined |> 
+#   ggplot(aes(x = frequency, y = QTc)) + 
+#   geom_point(size = 3) + 
+#   geom_linerange(aes(ymin = QTc_lower, ymax = QTc_upper),
+#                  linewidth = 1, 
+#                  alpha = 0.15) +
+#   geom_text(aes(label = res_pos),
+#             hjust = -0.25) + 
+#   scale_x_continuous(limits = c(0.67, 1)) + 
+#   scale_y_continuous(limits = c(400, 720)) + 
+#   geom_smooth(method = "lm", se = FALSE, 
+#               color = "red", linetype = "dashed", 
+#               linewidth = .75) +
+#   labs(x = "Conservation Frequency (Halling et al. 2016)") 
+# # Note that the F142 category corresponds only to different F142L variants.  
+# # Assumed that +/- correspond to SD
+#     
+# cor.test(joined$frequency, joined$QTc, method = "pearson")
+# fit <- lm(QTc ~ frequency, data = joined) 
+# summary(fit)
+# # Notice that actual p-value may change dependent of n numbers in each category
+# 
+# 
+# ## constructed data with extra values possibly similar to full data --------
+# # joined_test <- bind_rows(
+# #   joined |> 
+# #     mutate(QTc = QTc + sd/2), 
+# #   joined |> 
+# #     mutate(QTc = QTc - sd/2),
+# #   joined
+# # )
+# # 
+# # joined_test |> 
+# #   ggplot(aes(x = frequency, y = QTc)) + 
+# #   geom_point(size = 3) + 
+# #   # geom_linerange(aes(ymin = QTc_lower, ymax = QTc_upper),
+# #   #                linewidth = 1, 
+# #   #                alpha = 0.25) +
+# #   # geom_text(aes(label = res_pos),
+# #   #           hjust = -0.25) + 
+# #   scale_x_continuous(limits = c(0.67, 1)) + 
+# #   scale_y_continuous(limits = c(400, 720)) + 
+# #   labs(x = "Conservation Frequency (Halling et al. 2016)",
+# #        title = "CONSTRUCTED FOR TEST") 
+# # 
+# # cor.test(joined_test$frequency, joined_test$QTc, method = "pearson")
+# # fit <- lm(QTc ~ frequency, data = joined_test) 
+# # summary(fit)
+# 
+# 
+# # yeast scores (weile et al) ----------------------------------------------
+# weile_path <- here(projects_path, "ukbb", "data", "yeast_scores") 
+# weile_flipped <- read_csv(here(weile_path, "CALM1_flipped_scores.csv"))
+# range(weile_flipped$joint.score)
+# 
+# weile <- read_csv(here(weile_path, "CALM1_scores.csv"))
+# range(weile$joint.score)
+# 
+# readLines(here(weile_path, "CALM1_scores_README.txt"))
+# 
+# 
+# weile_flipped <- weile_flipped |> 
+#   mutate(res_pos = str_extract(mut, "[A-Z][0-9]{1,3}"))
+# 
+# weile_flipped_freq <- weile_flipped |> 
+#   filter(res_pos %in% lc_data$res_pos) |> 
+#   pivot_longer(cols = predicted.score:joint.score, names_to = "score_type", values_to = "value") 
+# 
+# weile_flipped_freq |>  
+#   ggplot(aes(x = res_pos, y = value, color = score_type)) + 
+#   geom_point(position = position_dodge(width = 0.1))
+# 
+# weile_flipped_freq_sum <- weile_flipped_freq |> 
+#   group_by(score_type, res_pos) |> 
+#   reframe(mean_score = mean(value),
+#           sd_score = sd(value))
+# 
+# 
+# joined_weile <- left_join(
+#   joined, 
+#   weile_flipped_freq_sum
+# ) |> 
+#   mutate(score_lower = mean_score-sd_score,
+#          score_upper = mean_score+sd_score)
+# 
+# # qtc vs weile
+# joined_weile |> 
+#   ggplot(aes(x = mean_score, y = QTc)) + 
+#   geom_point(size = 3) + 
+#   geom_linerange(aes(ymin = QTc_lower, ymax = QTc_upper),
+#                  linewidth = 1, 
+#                  alpha = 0.1) + 
+#   geom_linerange(aes(xmin = score_lower, xmax = score_upper),
+#                  linewidth = 1,
+#                  alpha = 0.1) +
+#   facet_wrap(~score_type, ncol = 1) +
+#   geom_text(aes(label = res_pos),
+#             hjust = -0.25) +
+#   scale_x_continuous(limits = c(0.175, 0.95)) +
+#   scale_y_continuous(limits = c(400, 720)) +
+#   geom_smooth(method = "lm", se = FALSE, 
+#               color = "red", linetype = "dashed", 
+#               linewidth = .75) +
+#   labs(x = "Yeast scores (Weile et al. 2017)")
+# 
+# weile_joint <- joined_weile |> filter(score_type == "joint.score")
+# weile_pred <- joined_weile |> filter(score_type == "predicted.score")
+# # cor.test(weile_joint$mean_score, joined$QTc, method = "pearson")
+# # cor.test(weile_pred$mean_score, joined$QTc, method = "pearson")
+# 
+# lm(QTc ~ mean_score, data = weile_joint) |> summary()
+# lm(QTc ~ mean_score, data = weile_pred) |> summary()
+# 
+# 
+# # conservation vs weile
+# joined_weile |> 
+#   ggplot(aes(x = mean_score, y = frequency)) + 
+#   geom_point(size = 3) + 
+#   geom_linerange(aes(xmin = score_lower, xmax = score_upper),
+#                  linewidth = 1,
+#                  alpha = 0.1) +
+#   facet_wrap(~score_type, ncol = 1) +
+#   geom_text(aes(label = res_pos),
+#             hjust = -0.25) +
+#   scale_x_continuous(limits = c(0.175, 0.95)) +
+#   scale_y_continuous(limits = c(0.67, 1)) + 
+#   geom_smooth(method = "lm", se = FALSE, 
+#               color = "red", linetype = "dashed", 
+#               linewidth = .75) +
+#   labs(title = "Yeast scores (Weile et al. 2017) vs conservation scores (Halling et al. 2016)")
