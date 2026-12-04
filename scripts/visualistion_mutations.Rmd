@@ -35,21 +35,34 @@ selected_colors <- list(
   cpg_status = c(
     yes = "darkred", 
     no = "black"),
-   domain = c(
-    EF1 = "#FCBBA1", 
-    EF2 = "#FC9272", 
-    EF3 = "#FB6A4A", 
-    EF4 = "#CB181D",
-     "Remaining residues" = "#67000D")
+   # domain = c(
+   #  EF1 = "#FCBBA1",
+   #  EF2 = "#FC9272",
+   #  EF3 = "#FB6A4A",
+   #  EF4 = "#CB181D",
+   #   "Remaining residues" = "#67000D"),
+  # domain = c(
+  #   EF1 = "#F0F0F0", 
+  #   EF2 = "#BDBDBD", 
+  #   EF3 = "#969696", 
+  #   EF4 = "#252525",
+  domain = c(
+    EF1 = "#FC9272",
+    EF2 = "#FB6A4A",
+    EF3 = "#CB181D",
+    EF4 = "#67000D"
   )
+)
 
 selected_theme <- theme(
   axis.text.y = element_text(size = 14),
   axis.text.x = element_text(size = 14),
   axis.title.x = element_text(size = 16),
   axis.title.y = element_text(size = 16), 
-  legend.text = element_text(size = 12),
-  legend.title = element_text(size = 14),
+  legend.text = element_text(size = 14),
+  legend.title = element_text(size = 16),
+  # legend.text = element_text(size = 12),
+  # legend.title = element_text(size = 14),
   strip.text = element_text(size = 12))
 
 # paths
@@ -67,12 +80,13 @@ opts_chunk$set(
   message = FALSE,
   dpi = 300,
   dev = "jpeg",
+  # dev = "svg",
   fig.width = 6,
-               fig.height = 6,
-               fig.align="center", 
-               fig.path = fig_path,
-               echo = FALSE,
-               warning = FALSE)
+  fig.height = 6,
+  fig.align="center", 
+  fig.path = fig_path,
+  echo = FALSE,
+  warning = FALSE)
 
 options(scipen = 100, digits = 3, bitmapType = "cairo") # fixes grid.Call warning 
 time <- lubridate::date()
@@ -326,6 +340,25 @@ full_join(t1, t2) |>
 ```
 <br>
 
+Notice: <br>
+
+  * 47 distinct de novo SNV. Yet, there are 44 distinct de novo snv among confirmed de novo and 4 distinct among parental mosaicisms. One variant has been observed in both groups (see below) <br>
+ 
+```{r}
+t3 <- de_novo_events |> 
+  distinct(gene_name, nucleotide_change, variant_transmission) |> 
+  count(gene_name, nucleotide_change, sort = TRUE)
+
+left_join(
+  t3 |> 
+    filter(n == 2),
+  de_novo_events
+) |> 
+  select(-c(pos, mutation)) |> 
+  s_table()
+```
+<br><br>
+
 ##### Carriers of de novo per gene
 ```{r}
 t1 <- de_novo_events |> 
@@ -350,7 +383,7 @@ de_novo_events |>
 <br>
 
 #### Lolliplots
-```{r De novo among all genes w10h4, fig.width = 10, fig.height = 4, out.width = "100%"}
+```{r De novo among all genes w11h4, fig.width = 11, fig.height = 4, out.width = "100%"}
 plot_lolliplots <- function(selected_gene) {
   # Data
   gene_counts <- de_novo_events %>%
@@ -365,30 +398,35 @@ plot_lolliplots <- function(selected_gene) {
   sample.gr <- GRanges("chr", IRanges(mis_mut, width=1, names=label_names))
   sample.gr$score <- gene_counts$n
   sample.gr$color <- selected_colors$gene_name[selected_gene]
+  sample.gr$label.parameter.rot <- 50  
   
   # EF hands
   features <- GRanges("chr", IRanges(c(21, 57, 94, 130), 
                                      width=c(12, 12, 12, 12),
                                      names=paste0("EF", 1:4)))
-  # features$fill <- c("black")
-  # features$fill <- c("#EDF8B1", "#7FCDBB", "#1D91C0", "#225EA8")
   features$fill <- c("#F0F0F0", "#BDBDBD", "#969696", "#252525")
-  # "#FFFFFF" "" "#D9D9D9" "" "" "#737373" "#525252" " "#000000"
+  # features$height <- 0.025
+  features$cex <- 1.1
   
-  y_max = unique(max(gene_counts$n))
-  
-  lolliplot(sample.gr, features, 
+  # y_max = unique(max(gene_counts$n))
+  lolliplot(sample.gr, 
+            features, 
             ranges = GRanges("chr", IRanges(c(0), width = 175)), # range of viz
-            cex = 0.7, 
+            cex = 0.9, 
             ylab = "Count",
             # xlab = "Protein position",
+            lollipop_style_switch_limit = 1,
             # lollipop_style_switch_limit=2,
             xaxis = c(1, 21, 32, 57, 68, 94, 105, 130, 141, 149),
-            lollipop_style_switch_limit = 1,
-            yaxis = seq(1, 11, by = 2)
+            yaxis = seq(1, 11, by = 2),
+            xaxis.gp = gpar(fontsize = 16),
+            yaxis.gp = gpar(fontsize = 16),
+            # label_on_feature = TRUE
+            # jitter = "node"
+            
             # yaxis = seq(1, y_max, by = 2)
             # type = "pin"
-            )
+  )
 }
 plot_lolliplots("CALM1")
 plot_lolliplots("CALM2")
@@ -407,14 +445,20 @@ Each EF loop starts with D and ends with E. 12 amino acids each. Notice that Hal
 
 <br><br>
 
-
-
-<br><br>
-
-
-
 ### Halling scores
 Scores are available from supplementary material of [Halling et al. 2014](https://www.pnas.org/doi/10.1073/pnas.1600385113)
+
+```{r}
+sdata1 <- readxl::read_xlsx(
+  here(projects_path, "ukbb","data", "conservation_scores", "pnas.1600385113.sd01.xlsx")) |> 
+  s_names()
+
+df1 <- sdata1 |> 
+  filter(!is.na(sequence))
+# df1 |> count(accession) |> count(n)
+```
+Analysis is based on `r nrow(df1)` calmodulin sequences. 
+
 ```{r Halling scores, fig.width = 10, fig.height = 6, out.width = "100%"}
 # root_path <- here()
 # projects_path <- str_remove(root_path, "/[A-z]+$")
@@ -493,54 +537,86 @@ t1 |>
 <br>
 
 
+<br><br>
+
 #### Halling scores per domain
 ```{r Halling scores per domain, fig.width = 5, fig.height = 4, out.width = "100%"}
+selected_theme <- theme(
+  axis.text.y = element_text(size = 14),
+  axis.text.x = element_text(size = 14),
+  axis.title.x = element_text(size = 16),
+  axis.title.y = element_text(size = 16), 
+  legend.text = element_text(size = 14),
+  legend.title = element_text(size = 16),
+  strip.text = element_text(size = 12))
+
 most_freq_per_pos %>% 
+  filter(domain !=  "Remaining residues") |> 
   ggplot(aes(x = domain, y = frequency, color = domain)) + 
   geom_boxplot(outlier.shape = NA) + 
-  geom_point(alpha = 0.5, position = position_jitterdodge(dodge.width = 0.80)) +
+  geom_point(size = 2, 
+             alpha = 0.5, 
+             position = position_jitterdodge(dodge.width = 0.80)) +
   theme(plot.title = element_text(hjust = 0.5),
-                  axis.text.x = element_text(angle = 45,
-                                             margin = margin(4, 0, 0, 0),
-                                             hjust = 1)) + 
+                  axis.text.x = element_text(angle = 0,
+                                             margin = margin(0, 0, 0, 0),
+                                             hjust = 0.5)) + 
   scale_y_continuous(limits = c(0,1)) + 
-  scale_color_manual(values = selected_colors$domain) + 
+  scale_color_manual(values = selected_colors$domain) +
   labs(y = "Frequency", 
        x = "Domain",
-       color = "Domain")
+       color = "Domain") + 
+  selected_theme
 
 most_freq_per_pos <- most_freq_per_pos %>%
   mutate(
     icalm_mutated = if_else(pos %in% icalmv2_updated$pos,
                             "Yes",
                             "No"))
-most_freq_per_pos %>%
-  ggplot(aes(x = domain, y = frequency)) +
-  geom_boxplot(outlier.shape = NA) +
-  geom_point(aes(color = icalm_mutated),
-             alpha = 0.5,
-             position = position_jitterdodge(dodge.width = 0.80)) +
- theme(plot.title = element_text(hjust = 0.5),
-                  axis.text.x = element_text(angle = 45,
-                                             margin = margin(4, 0, 0, 0),
-                                             hjust = 1)) +   
-  scale_y_continuous(limits = c(0,1)) + 
-  labs(y = "Frequency ",
-       x = "Domain",
-       color = "Missense observed in ICalmR")
+# most_freq_per_pos %>%
+#   ggplot(aes(x = domain, y = frequency)) +
+#   geom_boxplot(outlier.shape = NA) +
+#   geom_point(aes(color = icalm_mutated),
+#              alpha = 0.5,
+#              position = position_jitterdodge(dodge.width = 0.80)) +
+#  theme(plot.title = element_text(hjust = 0.5),
+#                   axis.text.x = element_text(angle = 45,
+#                                              margin = margin(4, 0, 0, 0),
+#                                              hjust = 1)) +   
+#   scale_y_continuous(limits = c(0,1)) + 
+#   labs(y = "Frequency ",
+#        x = "Domain",
+#        color = "Missense observed in ICalmR")
 
 most_freq_per_pos_EF <- most_freq_per_pos %>% 
   filter(domain != "Remaining residues")
 
-# kruskal.test(frequency ~ domain, data = most_freq_per_pos)
 kruskal.test(frequency ~ domain, data = most_freq_per_pos_EF) # Non-normal data
 ```
-Notice: <br> 
   
-  * 
-  *
+```{r}
+most_freq_per_pos_EF |> 
+  group_by(domain) |> 
+  reframe(min_freq = min(frequency),
+          median_freq = median(frequency),
+          max_freq = max(frequency)) |> 
+  s_table()
+```
+
+
 
 <br><br>
+
+
+
+
+
+
+
+
+
+
+
 
 #### Unresolved questions
 List: <br> 
