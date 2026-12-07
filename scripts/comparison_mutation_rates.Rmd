@@ -450,7 +450,6 @@ return_thirteen_mer <- function(fn, position_of_interest) {
   start_position <- if_else(
     strand == "+", str_extract(exon_1, "^[0-9]+"), str_extract(exon_1, "[0-9]+$")) %>% 
     as.numeric()
-  ?g
   distance_to_start = abs(start_position-position_of_interest)+1
   
   thirteen_mer <- subseq(combined_dna, start = distance_to_start-6, 
